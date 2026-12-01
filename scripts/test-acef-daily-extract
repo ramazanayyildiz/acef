@@ -633,8 +633,11 @@ try:
           [x for x in planted if x in blob] or p3.stderr)
     # P2: pending tool calls completed before the window are dropped and hold only bounded fields
     import importlib.machinery
+    import importlib.util
     import tracemalloc
-    mod = importlib.machinery.SourceFileLoader("ade_mod", str(TOOL)).load_module()
+    loader = importlib.machinery.SourceFileLoader("ade_mod", str(TOOL))
+    mod = importlib.util.module_from_spec(importlib.util.spec_from_loader("ade_mod", loader))
+    loader.exec_module(mod)
     big = TMP / "big.jsonl"
     with open(big, "w", encoding="utf-8") as fh:
         for i in range(100):
@@ -848,6 +851,47 @@ try:
     idx2 = json.loads(next((TMP / "store2" / "daily").glob("*/extract.json")).read_text()) if p2.returncode == 0 else {}
     check("default window is the rolling 09:00 to 09:00", idx2.get("window", {}).get("until") == exp_until and
           idx2["window"]["since"] == exp_until - 86400, (p2.stdout + p2.stderr, idx2.get("window")))
+    # Run the dated production entry point with two case-colliding project names.
+    fixture_date = CODEX / "2026/10/26"
+    for n, project in enumerate(("Delta-3", "delta-3", "report"), 1):
+        jl(fixture_date / f"rollout-2026-10-26T13-00-00-case-{n}.jsonl", [
+            {"timestamp": ts(13, 0), "type": "session_meta", "payload": {
+                "id": f"case-{n}", "cwd": f"/nonexistent-fixture/{project}", "originator": "codex_exec"}},
+            {"timestamp": ts(13, 1), "type": "event_msg", "payload": {
+                "type": "user_message", "message": "Synthetic case fixture."}}])
+    label = "2026-10-27"
+    first = run("--label", label)
+    check("dated extraction succeeds", first.returncode == 0, first.stderr)
+    dated = STORE / "daily" / label
+    fresh = json.loads((dated / "extract.json").read_text())
+    names = [fresh["projects"][k]["digest"] for k in ("Delta-3", "delta-3", "report")]
+    check("distinct digests survive filename folding and report name is reserved",
+          len({name.casefold() for name in names}) == 3 and "report.md" not in names and all(
+              (dated / name).read_text().splitlines()[0] == f"# Daily digest: {project}"
+              for project, name in zip(("Delta-3", "delta-3", "report"), names)))
+    saved = {f: (f.stat().st_mtime_ns, f.read_bytes()) for f in dated.iterdir()}
+    resumed = run("--label", label)
+    check("retry reuses finished digests, continues to report only, preserves all bytes and timestamps",
+          resumed.returncode == 0 and "Continue with stage 2: report.md, report.html" in resumed.stdout
+          and saved == {f: (f.stat().st_mtime_ns, f.read_bytes()) for f in dated.iterdir()}, resumed.stderr)
+    (dated / "report.md").write_text("completed report")
+    html_only = run("--label", label)
+    check("report-only retry preserves markdown", "Continue with stage 2: report.html" in html_only.stdout
+          and (dated / "report.md").read_text() == "completed report")
+    invalid = run("--label", label, "--budget-tokens", "100")
+    check("different settings cannot reuse a checkpoint", invalid.returncode != 0)
+    (dated / names[0]).write_text("# truncated digest")
+    invalid = run("--label", label)
+    check("truncated digest cannot count as complete", invalid.returncode != 0)
+    repo = {"root": "/fixture/repo", "items": [{"sha": "0123456789", "pr": None, "sync": False}],
+            "gh": [{"pr": 12, "merge_sha": "0123456789ab"}]}
+    views = {p: [repo] for p in ("OPA", "engineering-audit", "b2press-rebuild")}
+    unique = mod.delivery_summary(views)
+    check("three project views plus GitHub yield one observed delivery", unique["count"] == 1
+          and unique["items"][0]["projects"] == sorted(views))
+    views["OPA"] = [repo, dict(repo, root="/other/repo")]
+    check("same PR in a distinct repository stays separate", mod.delivery_summary(views)["count"] == 2)
+
     # budget trimming: many distinct failures, tiny budget
     sid = "11111111-2222-3333-4444-555555555555"
     f = CLAUDE / "-nonexistent-acef-fixture-demo" / f"{sid}.jsonl"

@@ -6,6 +6,10 @@ agent that uses ACEF for its pros and cons; this page turns that habit into a bo
 
 ## Central log (2026-10-27)
 
+Weekly reviews link project alerts to the owning rule. Record usage and observed effect per project with a dated source and a comparable denominator. For R-8 count slices in which final verification caught an affected test omitted from focused verification, out of slices with both checks. Keep the original target and any deferral visible. With no comparable sample, report the effect as unmeasured.
+
+For the first two reviews after the November 28 pilot, count rules due, decisions, open exceptions and rules with measured effects. In the first ten eligible closures count false passes and valid runs blocked. In the first ten concurrent pairs count damaged outputs and unnecessary waits. Give the project, period and actual sample size for each count.
+
 All hosts write to one machine-wide store through one script, `scripts/acef-note` (store: `ACEF_FEEDBACK_DIR`, default
 `~/CODE/acef-feedback`, its own local git repository). Per-host logs are no longer kept; an old host log is imported as
 the legacy head of its project file, and its old path may stay as a symlink.

@@ -21,7 +21,9 @@ dated in the window. Each digest ends with an empty "Proposed acef-note lines" s
 only, never executed.
 
 Writes <store>/daily/<label>/extract.json (all sessions, compact) and <store>/daily/<label>/<project>.md (one digest per
-project, trimmed to the token budget with the strongest signals kept and a "Trimmed" line for what was cut). The store
+project; use projects[project].digest for its filename. With an explicit date label, an identical completed extraction
+is reused before scanning inputs. The deliveries index counts distinct observed merges/PRs across views. Each digest is
+trimmed to the token budget with the strongest signals kept and a "Trimmed" line for what was cut). The store
 defaults to ACEF_FEEDBACK_DIR, else ~/CODE/acef-feedback; it is local and private. Every string is redacted (keys,
 tokens, passwords, connection strings, emails) before it is written. Files that cannot be read are listed as
 UNREADABLE with the reason, never skipped. Nothing is written into host repos, ~/.claude or ~/.codex. The daily review
@@ -34,6 +36,7 @@ sys.dont_write_bytecode = True
 import argparse
 import collections
 import datetime as dt
+import fcntl
 import hashlib
 import json
 import multiprocessing
@@ -41,7 +44,9 @@ import os
 import re
 import shutil
 import subprocess
+import tempfile
 import time
+import unicodedata
 from pathlib import Path
 
 GAP_S = 30 * 60            # a new activity block starts after 30 idle minutes (same as the session dashboard)
@@ -1240,11 +1245,12 @@ def finished_in(root, since, until, use_gh):
         try:
             day = dt.datetime.fromtimestamp(since).strftime("%Y-%m-%d")
             r = subprocess.run(["gh", "pr", "list", "--state", "merged", "--limit", "100", "--search",
-                                f"merged:>={day}", "--json", "number,title,mergedAt,baseRefName"], cwd=root,
+                                f"merged:>={day}", "--json", "number,title,mergedAt,baseRefName,mergeCommit"], cwd=root,
                                capture_output=True, text=True, timeout=25, env={**os.environ, "GH_PROMPT_DISABLED": "1"})
             if r.returncode == 0:
                 prs = [x for x in json.loads(r.stdout or "[]") if since <= (parse_ts(x.get("mergedAt")) or 0) < until]
                 out["gh"] = [{"pr": x["number"], "base": x.get("baseRefName"), "t": parse_ts(x["mergedAt"]),
+                              "merge_sha": (x.get("mergeCommit") or {}).get("oid", "")[:12],
                               "title": clip(x.get("title"), 100)} for x in prs]
             else:
                 out["gh_error"] = clip(r.stderr or "gh failed", 120)
@@ -1621,6 +1627,92 @@ def build_digest(project, rows, unread, window_txt, budget_chars, repeat_min, ex
 
 
 # ---------------------------------------------------------------- main
+def delivery_summary(finished):
+    """Count by source checkout and PR (or git SHA); project views are evidence pointers."""
+    deliveries = {}
+    for project, repos in finished.items():
+        for repo in repos:
+            root = repo["root"]
+            gh = repo.get("gh") or []
+            identities = {f"pr-{pr['pr']}" for pr in gh}
+            for item in repo["items"]:
+                if item["sync"]:
+                    continue
+                sha, pr = item["sha"], item.get("pr")
+                if not pr:
+                    matches = {x["pr"] for x in gh if x.get("merge_sha", "").startswith(sha)}
+                    if len(matches) == 1:
+                        pr = matches.pop()
+                identities.add(f"pr-{pr}" if pr else f"git-{sha}")
+            for identity in identities:
+                deliveries.setdefault((root, identity), set()).add(project)
+    return {"count": len(deliveries), "items": [
+        {"root": root, "id": identity, "projects": sorted(projects)}
+        for (root, identity), projects in sorted(deliveries.items())]}
+
+
+def filename_key(name):
+    return unicodedata.normalize("NFD", name).casefold()
+
+
+def digest_names(projects):
+    """Keep familiar unique names, disambiguating case, Unicode and reserved report files."""
+    used = {filename_key(n + ".md") for n in ("report", "report-view", "_other", "_unreadable")}
+    names = {}
+    for project in sorted(projects):
+        safe = re.sub(r"[^\w.-]", "_", project)
+        name = safe + ".md"
+        if (filename_key(name) in used or len(name.encode()) > 250 or project != redact(project)):
+            base = "project-" + hashlib.sha256(project.encode()).hexdigest()[:12]
+            name = base + ".md"
+            suffix = 1
+            while filename_key(name) in used:
+                name = f"{base}-{suffix}.md"
+                suffix += 1
+        names[project] = name
+        used.add(filename_key(name))
+    return names
+
+
+def resume_extraction(outdir, since, until, label, options, legacy_defaults):
+    index = json.loads((outdir / "extract.json").read_text())
+    window = index["window"]
+    if (window["since"], window["until"], window["label"]) != (since, until, label):
+        raise ValueError("dated output belongs to a different window")
+    if index.get("extract_options") != options and ("extract_options" in index or not legacy_defaults):
+        raise ValueError("dated output belongs to different extraction settings")
+    projects = index["projects"]
+    used = set()
+    for project, record in projects.items():
+        name = record["digest"]
+        if Path(name).name != name or not name.endswith(".md") or filename_key(name) in used:
+            raise ValueError("invalid or colliding digest in saved index")
+        used.add(filename_key(name))
+        path = outdir / name
+        if path.is_symlink():
+            raise ValueError("invalid digest link")
+        body = path.read_text()
+        if not body.startswith(f"# Daily digest: {project}\n") or "\n## Refs\n" not in body:
+            raise ValueError("missing or incomplete project digest")
+    counts = sum(sum(p["sessions"].values()) for p in projects.values())
+    if counts != index["sessions_in_window"] or counts != len(index["sessions"]):
+        raise ValueError("incomplete session index")
+    extras = index.get("supplemental_digests", [])
+    if any(u["project"] not in projects for u in index["unreadable"]):
+        extras = [*extras, "_unreadable.md"]
+    if (index.get("memguard_error") or len(index["memguard"]) > sum(p["memguard_events"] for p in projects.values())
+            or len(index["store_entries"]) > sum(p["store_entries"] for p in projects.values())):
+        extras = [*extras, "_other.md"]
+    for name in extras:
+        if name not in ("_other.md", "_unreadable.md") or not (outdir / name).is_file() or not (outdir / name).stat().st_size:
+            raise ValueError("missing supplemental digest")
+    summary = index.get("deliveries") or delivery_summary(index["finished"])
+    missing = [name for name in ("report.md", "report.html") if not (outdir / name).is_file() or not (outdir / name).stat().st_size]
+    print(f"Stage 1 reused: {len(projects)} project digests, {summary['count']} observed unique deliveries. "
+          + ("Continue with stage 2: " + ", ".join(missing) if missing else "Report outputs already present."))
+    return 0
+
+
 def local_at(d, hour):
     return dt.datetime(d.year, d.month, d.day, hour).astimezone().timestamp()
 
@@ -1650,6 +1742,30 @@ def main():
     label = a.label or dt.datetime.fromtimestamp(until - 1).strftime("%Y-%m-%d")
     if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", label):
         sys.exit("--label must be YYYY-MM-DD")
+    outdir = Path(a.store) / "daily" / label
+    outdir.mkdir(parents=True, exist_ok=True)
+    # Hold the directory lock until the last write (the completion index).
+    descriptor = os.open(outdir, os.O_RDONLY)
+    try:
+        fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        options = {"budget": a.budget_tokens, "repeat_min": a.repeat_min, "no_gh": a.no_gh}
+        # Hash source locations, never store private paths supplied on the CLI.
+        sources = [str(Path(getattr(a, k)).resolve()) for k in ("claude_dir", "codex_dir", "mem_guard_log")]
+        options["sources"] = hashlib.sha256(json.dumps(sources).encode()).hexdigest()[:16]
+        if a.label and (outdir / "extract.json").exists():
+            defaults = all(getattr(a, k) == ap.get_default(k) for k in
+                           ("budget_tokens", "repeat_min", "no_gh", "claude_dir", "codex_dir", "mem_guard_log"))
+            return resume_extraction(outdir, since, until, label, options, defaults)
+        return extract(a, since, until, label, t0, outdir, options)
+    except BlockingIOError:
+        sys.exit("another extraction is writing this dated output")
+    except (OSError, ValueError, KeyError, TypeError) as err:
+        sys.exit(redact(f"daily extraction: {err}"))
+    finally:
+        os.close(descriptor)
+
+
+def extract(a, since, until, label, t0, outdir, options):
     jobs, size, unreadable = discover(Path(a.claude_dir), Path(a.codex_dir), since, until)
     if a.jobs > 1 and len(jobs) > 4:
         with multiprocessing.Pool(a.jobs) as pool:
@@ -1682,36 +1798,31 @@ def main():
         if r["kind"] != "main":
             r["project"] = project_for(r, proj_of_main.get(Path(r["path"]).parent.parent.name))
     # touched repos per session and project: cwd (weight 5) and cd / git -C targets
-    roots_by_name = {}
     touched = collections.defaultdict(collections.Counter)
     for r in rows:
         rc = collections.Counter()
         for c in {r.get("cwd"), r.get("cmd_cwd"), r.get("meta_cwd")} - {None, ""}:
             nm, root = repo_info(c)
             if nm:
-                rc[nm] += 5
-                if root:
-                    roots_by_name.setdefault(nm, root)
+                rc[nm, root] += 5
         for d_, n in r.get("cd_dirs", {}).items():
             nm, root = repo_info(d_)
             if nm:
-                rc[nm] += n
-                if root:
-                    roots_by_name.setdefault(nm, root)
-        r["repos"] = [k for k, _ in rc.most_common(3)]
+                rc[nm, root] += n
+        r["repos"] = list(dict.fromkeys(nm for (nm, _), weight in rc.most_common()))[:3]
         touched[r["project"]].update(rc)
     git_t0 = time.time()
-    wanted = {roots_by_name[nm] for rc in touched.values() for nm, w in rc.items() if w >= 2 and nm in roots_by_name}
+    wanted = {root for rc in touched.values() for (_, root), weight in rc.items() if root and weight >= 2}
     from concurrent.futures import ThreadPoolExecutor
     with ThreadPoolExecutor(max_workers=8) as ex:      # git/gh calls are I/O bound; results land in the cache
         list(ex.map(lambda rt: finished_in(rt, since, until, not a.no_gh), sorted(wanted)))
     finished_by = {}
     for proj, rc in touched.items():
         fl = []
-        for nm, w in rc.most_common():
-            if w < 2 or nm not in roots_by_name:
+        for (nm, root), w in rc.most_common():
+            if w < 2 or not root:
                 continue
-            f = dict(finished_in(roots_by_name[nm], since, until, not a.no_gh), name=nm)
+            f = dict(finished_in(root, since, until, not a.no_gh), name=nm)
             if f["items"] or f.get("gh") or f["direct_commits"] or f.get("error"):
                 fl.append(f)
         finished_by[proj] = fl
@@ -1736,8 +1847,7 @@ def main():
         refs[u["ref"]] = u["path"]
     window_txt = (f"{dt.datetime.fromtimestamp(since).strftime('%Y-%m-%d %H:%M')} to "
                   f"{dt.datetime.fromtimestamp(until).strftime('%Y-%m-%d %H:%M')} local")
-    outdir = Path(a.store) / "daily" / label
-    outdir.mkdir(parents=True, exist_ok=True)
+    deliveries = delivery_summary(finished_by)
     rows = redact_obj(rows)
     unreadable = redact_obj(unreadable)
     mem, notes, finished_by = redact_obj(mem), redact_obj(notes), redact_obj(finished_by)
@@ -1763,6 +1873,7 @@ def main():
         p = digest_for(n["store_project"])
         (notes_by[p] if p else notes_rest).append(n)
     projects = {}
+    filenames = digest_names(by)
     for p in sorted(by, key=lambda k: -sum(r["active_min"] for r in by[k])):
         prs = by[p]
         unr = [u for u in unreadable if u["project"] == p]
@@ -1770,10 +1881,7 @@ def main():
             "finished": finished_by.get(p, []), "memguard": mem_by.get(p, []), "store": notes_by.get(p, []),
             "store_project": to_store[p], "tags": tags, "until": until})
         text = redact(text)
-        # a file name is output too: from the redacted project name, with a hash when redaction changed it
-        rp = redact(p)
-        fname = (re.sub(r"[^\w.-]", "_", rp) if rp == p else
-                 "project-" + hashlib.sha256(p.encode("utf-8", "surrogateescape")).hexdigest()[:10]) + ".md"
+        fname = filenames[p]
         write_out(outdir / fname, text)
         projects[p] = {
             "digest": fname, "digest_chars": len(text), "digest_tok_est": len(text) // 4,
@@ -1794,7 +1902,9 @@ def main():
             "commits": sum(1 for r in prs for x in r["commits"] if x["ok"]),
             "compactions": sum(len(r["compactions"]) for r in prs),
         }
+    supplemental = []
     if mem_rest or notes_rest or mem_err:
+        supplemental.append("_other.md")
         lines = ["# Daily digest: machine events and store entries not tied to an active project", ""]
         if mem_err:
             lines.append(f"- mem-guard log not read: {mem_err}")
@@ -1805,6 +1915,7 @@ def main():
         write_out(outdir / "_other.md", "\n".join(lines) + "\n")
     orphan = [u for u in unreadable if u["project"] not in by]
     if orphan:
+        supplemental.append("_unreadable.md")
         text = "# Daily digest: unreadable sessions (paths: extract.json, refs)\n\n" + "\n".join(
             f"- {u['ref']}: {u['unreadable']}" for u in orphan) + "\n"
         write_out(outdir / "_unreadable.md", text)
@@ -1814,10 +1925,19 @@ def main():
         "generated": dt.datetime.now().astimezone().isoformat(timespec="seconds"),
         "runtime_s": runtime, "parse_s": round(parse_s, 1), "git_s": round(git_s, 1), "files_scanned": len(jobs),
         "bytes_scanned": size, "refs": refs, "memguard": mem, "memguard_error": mem_err, "store_entries": notes,
-        "finished": finished_by,
+        "finished": finished_by, "deliveries": deliveries,
+        "extract_options": options, "supplemental_digests": supplemental,
         "sessions_in_window": len(rows), "unreadable": unreadable, "projects": projects, "sessions": rows,
     }
-    write_out(outdir / "extract.json", index)
+    # Publish the checkpoint only after every digest is finished.
+    with tempfile.NamedTemporaryFile(dir=outdir, prefix=".extract-", delete=False) as staged:
+        pending = Path(staged.name)
+    try:
+        write_out(pending, index)
+        pending.replace(outdir / "extract.json")
+    finally:
+        pending.unlink(missing_ok=True)
+    print(f"Observed unique deliveries across project views: {index['deliveries']['count']} (extract.json: deliveries)")
     print(redact(f"acef-daily-extract {label}: {len(jobs)} file(s), {size / 1e9:.2f} GB scanned, {len(rows)} session(s) in "
           f"window, {len(unreadable)} unreadable, {runtime} s → {outdir}"))
     for p, v in projects.items():

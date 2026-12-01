@@ -1,5 +1,14 @@
 # ACEF Changelog
 
+## Unreleased — 2026-11-28
+
+Ram selected retrospective item 4 after one merge appeared in three daily project views, two Delta digest names collided on macOS, and 19 finished digests awaited a report. The daily extractor now indexes observed deliveries by source repository and PR or merge commit, allocates distinct digest filenames, and reuses a complete matching dated extraction on a report retry.
+
+Ram accepted the cross-method retrospective pilot after ten overdue activation alerts referred to R-2 and R-8.
+The weekly report groups active rule alerts by their canonical rule, keeps project evidence and deferrals visible,
+and separates the intended measurement from recorded effect.
+Slice intake records writable resources for concurrent jobs. PM handoffs can bind a reviewed criterion to a candidate-specific runner result with `scripts/slice/criterion-result.py`. A missing execution remains open.
+
 This file is the human-readable history of ACEF's framework changes. Git remains the exact source of truth, and
 `docs/ai/capabilities/*.json` remains the layer-by-layer truth for whether a capability is documented, wired, enforced,
 proven, or installed.

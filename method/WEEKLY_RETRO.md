@@ -6,6 +6,12 @@ judgment on top; the owner decides by number. This page is for the coordinator. 
 
 ## Before writing
 
+Read each due or alerted rule once, with its local deliveries and alert IDs underneath. Keep the project, owner,
+deferral and expiry visible. A measurement definition, an installation and an observed effect are separate facts.
+Use a recorded `Measured effect:` value with its dated source and denominator when available. Otherwise leave the
+effect unmeasured. The weekly view does not acknowledge, resolve or reopen alerts.
+For the two pilot reviews, use the sampling definitions in `method/FEEDBACK_LOOP.md` and record the actual number of eligible jobs. Keep a project's deferral or delivery separate from its measured result.
+
 1. Run `acef-note due` and `acef-detect --repo <host>` once, so overdue alerts and the last poll are current.
 2. Run `acef-retro --all` (or `--project <p>`). It refuses to overwrite an existing retro, because the owner's answers
    live in it; regenerate with `--force` only before the owner has answered.

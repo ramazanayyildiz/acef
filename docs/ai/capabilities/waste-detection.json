@@ -12,6 +12,7 @@
     "docs": [
       "method/FEEDBACK_LOOP.md#Detection loop (2026-10-27)",
       "method/WEEKLY_RETRO.md",
+      "CHANGELOG.md#Unreleased — 2026-11-28",
       "CHANGELOG.md#Unreleased — Waste detection and weekly retro (2026-10-27)",
       "CHANGELOG.md#Unreleased — acef-detect speed and stale acks (2026-10-27)"
     ],

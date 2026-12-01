@@ -71,3 +71,4 @@ Envanter (yalnız `Değişmez: evet`):
 **Sonda:** birleşmeden önce gerçek diff aynı gerçeklerle yeniden sınıflanır (checklist A7). Diff daha ağır bir yol
 gerektiriyorsa iş durur ve yeniden yönlendirilir. Ağır yolda önemsiz bir diff ise gereksiz ritüel olarak not edilir.
 İki durum da kayda geçer.
+Paralel işlerde **Sahiplik** satırına ortak yazılabilir kaynakları (DB/şema, depolama, port veya kanıt dizini) ekleyin. Her işe ayrı alan ayırın veya ortak kaynağa yazan adımları sırayla çalıştırın. PM devri varsa girişte kritik kabul ölçütünün kimliğini ve onu doğrulayacak testi belirtin.

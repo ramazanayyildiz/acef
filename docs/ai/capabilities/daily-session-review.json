@@ -24,6 +24,7 @@
     ]
   },
   "limitations": [
+    "Daily delivery totals cover observed non-sync git merges and merged PRs. A legacy SHA without a PR link cannot always be reconciled with a provider-only PR. Separate repository clones are distinct source roots.",
     "Redaction is line-level for secret context and over-redacts on purpose: a secret value with no keyword, marker or known token shape (for example a bare password in a file name) is not recognised.",
     "Keyword matching follows Python's re.IGNORECASE: lookalike letters from other scripts (for example a Cyrillic o in 'token') are not recognised.",
     "Stage 2 runs outside ACEF: a daily Codex automation (gpt-6.1-sol, medium) with a prompt the coordinator owns; no method page yet.",
