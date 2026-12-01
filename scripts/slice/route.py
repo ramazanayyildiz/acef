@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """route.py — size work from facts, not names (owner decision 2026-10-25; method/SLICE_LANE.md "Sizing from the diff").
 
-  route.py card <intake-card.md> [--config slice-method.json] [--log <jsonl>] [--work-id <ID> [--repo .]]
+  route.py card <intake-card.md> [--repo .] [--config <repo>/slice-method.json] [--log <jsonl>] [--work-id <ID>]
       Reads the six facts of templates/slice/intake-card.md and prints the route line:
       "Yol: native | HAFIF | TAM — <reason>". Exit 0.
       --work-id (R-4, 2026-11-08: claim before dispatch): a local or remote branch, or a worktree, whose name carries
@@ -11,11 +11,17 @@
       with a file:line; "evet, tarayıcı" (scanner/guard rule) also needs "Negatif korpus: <path>". Otherwise exit 2
       before the route line is printed or logged. A placeholder or empty flag is refused; no flag line is not checked.
 
-  route.py check --base <ref> --declared native|HAFIF|TAM [--head HEAD] [--repo .] [--config slice-method.json]
+  route.py check --base <ref> --declared native|HAFIF|TAM [--head HEAD] [--repo .] [--config <repo>/slice-method.json]
                  [--profile <stack-profile.json>] [--log <jsonl>]
       Classifies the actual diff with the same facts (path rules) and compares it with the declared route.
       Exit 0 OK, 0 with OVER_CEREMONY warning, 1 ROUTE_UP (the diff needs a heavier route), 2 usage/config error or a
       failed decision-log write (the verdict JSON is still printed; ROUTE_UP keeps exit 1).
+
+Host declaration (2026-12-02, retro review fable2 row 5): without --config both commands read <repo>/slice-method.json
+(<repo> is --repo, default "."). If it is absent, "check" exits 2 before printing or logging anything: without it no host
+or stack risk path loads, so "check" could never return ROUTE_UP (30 of one host's 39 gate scripts ran that way);
+--profile alone is not a host declaration. "card" uses the file when it is there and otherwise runs as before (no new
+stop at intake).
 
 Routing table: any risk fact (money, permissions, personal data, schema/lock) -> TAM; no risk fact, reversible,
 single surface and at most `native_max_files` files -> native; otherwise HAFIF. A docs-only diff is native.
@@ -311,10 +317,25 @@ def claims(repo, work_id):
     return [r for r in refs if rx.search(r)] + [p for p in paths if rx.search(os.path.basename(p))]
 
 
+def host_config(args, required):
+    """--config, else <repo>/slice-method.json. Absent: exit 2 when required ("check": without risk paths it cannot
+    fail), else None ("card" runs on the defaults as before)."""
+    if args.get("config"):
+        return args["config"]
+    repo = args.get("repo", ".")
+    path = os.path.join(repo, "slice-method.json")
+    if os.path.isfile(path):
+        return path
+    if required:
+        die(f"no slice-method.json in {repo} and no --config: no risk path would load, so the route cannot be checked; "
+            "run from the host root, or pass --repo <host root> or --config <file>")
+    return None
+
+
 def cmd_card(args):
     if not args.get("card"):
-        die("usage: route.py card <intake-card.md> [--config f] [--log f] [--work-id <ID> [--repo .]]")
-    cfg = routing_config(args.get("config"), args.get("profile"))
+        die("usage: route.py card <intake-card.md> [--repo .] [--config f] [--log f] [--work-id <ID>]")
+    cfg = routing_config(host_config(args, required=False), args.get("profile"))
     facts, files, reversible = parse_card(args["card"])
     with open(args["card"], encoding="utf-8") as fh:
         problem = invariant_problems(fh.read())
@@ -343,8 +364,8 @@ def changed_files(repo, base, head):
 def cmd_check(args):
     declared = args.get("declared")
     if declared not in RANK or not args.get("base"):
-        die("usage: route.py check --base <ref> --declared native|HAFIF|TAM [--head HEAD] [--repo .]")
-    cfg = routing_config(args.get("config"), args.get("profile"))
+        die("usage: route.py check --base <ref> --declared native|HAFIF|TAM [--head HEAD] [--repo .] [--config f]")
+    cfg = routing_config(host_config(args, required=True), args.get("profile"))
     files = changed_files(args.get("repo", "."), args["base"], args.get("head", "HEAD"))
     def matcher(key):
         pats = [re.compile(p) for p in cfg[key]]

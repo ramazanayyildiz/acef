@@ -16,6 +16,45 @@ proven, or installed.
 Update this file in the same PR whenever ACEF itself gains or changes a flow, gate, validator, hook, skill, installer behavior, workflow,
 or evidence contract. Do not use it to claim implementation status; link to the capability record for that.
 
+## Unreleased — `route.py` reads the host declaration by default; Laravel testing note (2026-12-02)
+
+Why: the 2026-12-02 retro review found two problems.
+- **Route check (fable2 row 5; CRM C485, C523, C577, C677):** 30 of 39 CRM gate scripts call `route.py check
+  --declared TAM` without `--config`. Without a config no host or stack risk path loads. All 14 such TAM receipts read
+  HAFIF or native; the 3 receipts with a config read TAM. The check could never return ROUTE_UP.
+- **Green tests over failed operations (astra2 row 1):** 102 CRM and B2Press log entries, about 2,600 minutes, from 16
+  Nov to 2 Dec.
+
+Ram approved both on 2026-12-02. The testing note is information only ("bilgi olarak"). The brief author (watch-1r)
+amended the `card` behaviour the same day.
+
+- **`route.py card` and `check` read `<repo>/slice-method.json` when `--config` is not given.** `<repo>` is the
+  `--repo` argument, default `.`.
+  - **`check`:** if the file is absent, it exits 2 with one line, before any verdict JSON or decision-log write.
+    `--profile` alone no longer runs a check.
+  - **`card`:** uses the file when it is there. Without it, `card` runs on the defaults exactly as before: no exit 2 and
+    no new stop at intake.
+  - An explicit `--config` still wins.
+  - `routing_config()` is unchanged, so `tour.py`, `review-r2.py` and `metrics.py` keep their own config handling.
+  - Tests: `scripts/test-acef-slice-route`.
+    - A migration declared HAFIF now returns ROUTE_UP with no `--config` or `--profile`. Before the change it read
+      `required: native`, verdict OK.
+    - The lookup follows `--repo`, not the working directory.
+    - For `check`, a missing file exits 2 with an empty stdout and nothing logged.
+    - `card` reads `./slice-method.json` or `<repo>/slice-method.json` (`native_max_files: 1` turns a 2-file card into
+      HAFIF), and runs and logs as before without one.
+    - Earlier exit-2 assertions now also match their stderr, so they cannot pass on the new config error.
+- **Hosts that update:** a host without `slice-method.json` at its root starts exiting 2 on `check` only.
+  - CRM gates call `~/CODE/acef/scripts/slice/route.py` directly, so they change when that checkout pulls main.
+  - Hosts with an installed copy (`scripts/route.py`) change on their next kit update.
+- **`stacks/laravel/TESTING.md`, information and not a rule.** It covers three practices:
+  - money and permission tests assert the refusal signal and the exact before/after rows;
+  - where a later repair can produce the same end state, the test asserts at the original operation;
+  - erasure and cleanup tests seed a recognizable value first.
+
+  It gives two PHP examples and cites unusualspace-crm-630, -635, -586 and b2press-666. No gate, detector, rule file or
+  alert.
+
 ## Unreleased — Weekly retro job; each coordinator fills its own rows (2026-12-02)
 
 Why: no weekly retro was run from 2026-11-21 to 2026-12-02 (central log acef-10). Every coordinator saw `RETRO DUE`
