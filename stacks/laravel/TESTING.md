@@ -24,8 +24,8 @@ passed, and two mutants survived.
 - **Compare every row the operation can write, before and after, with all columns.**
   - Include `updated_at`.
   - Include the side tables: adjustments, ledger, audit.
-  - In `unusualspace-crm-635`, a comparator ignored `updated_at` and left out the adjustments table, so a write passed
-    for a third round.
+  - In `unusualspace-crm-635`, the row comparator was lenient by construction: it ignored `updated_at`, dropped
+    inserted rows' timestamps and left out the adjustments table. It cost a third test-only review round.
 
 ```php
 public function test_a_clerk_cannot_void_a_paid_invoice(): void
