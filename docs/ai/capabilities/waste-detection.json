@@ -28,12 +28,14 @@
     "cli": [
       "scripts/acef-detect",
       "scripts/acef-retro",
+      "scripts/acef-retro-weekly",
       "scripts/acef-note",
       "scripts/install-acef-tools"
     ],
     "tests": [
       "scripts/test-acef-detect",
       "scripts/test-acef-retro",
+      "scripts/test-acef-retro-weekly",
       "scripts/test-acef-note",
       "scripts/slice/selfcheck.sh",
       "scripts/test-install-acef-tools"
@@ -47,7 +49,8 @@
     "Durations are wall clock from git timestamps and file times (nights and weekends included); cycle-time starts are unknown when a branch began before the history window.",
     "Tests (slow or flaky suites) are not covered in this first version.",
     "Stale acks need a breach observation: acks made before this version carry no breach record and become stale only after a later poll still sees them breaching after the recheck time; an acked alert that is only UNSEEN is never marked stale (the weekly retro still lists it as acked and open).",
-    "The run-item index (alerts/<project>.index.json) is a speed cache, not a source of truth: --no-cache is the reference answer. Only acef-detect writes it, under the project's alert lock. Corruption, truncation, mistaken hand edits and old formats are cache misses (per-row salted sha256 checksum, shape checks at use); a deliberately forged row with a valid checksum, or a file rewritten with its old mtime_ns and size, is out of scope."
+    "The run-item index (alerts/<project>.index.json) is a speed cache, not a source of truth: --no-cache is the reference answer. Only acef-detect writes it, under the project's alert lock. Corruption, truncation, mistaken hand edits and old formats are cache misses (per-row salted sha256 checksum, shape checks at use); a deliberately forged row with a valid checksum, or a file rewritten with its old mtime_ns and size, is out of scope.",
+    "The weekly retro job (scripts/acef-retro-weekly, com.acef.retro-weekly) is wired, not installed: Ram loads it per machine with --install-launchd from the ACEF checkout that stays. It prepares the draft only; the judgment rows stay with each project's coordinator, and RETRO DUE is the only signal that the job is not running."
   ],
   "evidence": [
     {
@@ -104,6 +107,11 @@
       "layer": "tests",
       "ref": "scripts/test-acef-detect",
       "note": "2026-10-27 review r3 (Codex, two P2s): 194 checks passed (+6): rows carry a checksum; an edited value with the old checksum is a miss (nonblank true over an empty result, verdict flipped REVISE->ACCEPT); a version-1 index is ignored; a findall of the wrong shape is recomputed by its consumer, no crash; findall shape follows the regex's group count. The six checks fail on 6e30731."
+    },
+    {
+      "layer": "tests",
+      "ref": "scripts/test-acef-retro-weekly",
+      "note": "2026-12-02: 16 checks passed: RETRO DUE names the job and the last complete week; a run writes the last complete ISO week (Monday to Sunday, across the year end to 2026-W53) as an --all retro; a second run in the same week leaves the file unchanged and exits 0; --log appends; a failing acef-retro is exit 1; the plist has StartCalendarInterval Monday 09:07, RunAtLoad, pinned python and PATH, this script and the store; --no-load never calls launchctl; uninstall removes the plist."
     }
   ],
   "createdAt": "2026-10-27"

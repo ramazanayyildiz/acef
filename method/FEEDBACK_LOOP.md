@@ -130,17 +130,22 @@ Example host section (paths are the host's own):
 
 ## Weekly cycle
 
-1. **Retro (owner-facing, 2026-10-27; replaces the digest as the owner's step):** once a week the coordinator runs
-   `scripts/acef-retro --all` (or `--project <p>`; `--week YYYY-Www` for a past week). It collects the last seven
-   days without the owner — central log entries, alerts opened, resolved, overdue or unowned, closed work by route
-   class with cycle time against the expected time, REVISE rounds, merges per day, worktrees with no own commit — and
+1. **Retro (owner-facing, 2026-10-27; replaces the digest as the owner's step):** a machine job prepares the draft
+   every Monday at 09:07 (owner decision 2026-12-02: from 2026-11-21 to 2026-12-02 no retro was run, because every
+   coordinator read the cross-project run as someone else's job). `scripts/acef-retro-weekly --install-launchd`
+   installs it (label `com.acef.retro-weekly`, log `~/Library/Logs/acef-retro-weekly.log`); it runs
+   `scripts/acef-retro --all --week <last complete ISO week>` and never overwrites a retro. By hand, `--project <p>`
+   and `--week YYYY-Www` still work. The retro collects the week without the owner — central log entries, alerts
+   opened, resolved, overdue or unowned, closed work by route class with cycle time against the expected time,
+   REVISE rounds, merges per day, worktrees with no own commit — and
    writes `retros/<YYYY>-W<ww>.md` in the store: what went well (numbers), what repeats (one real example each and the
    rule that already covers it), overdue and unowned alerts, rules past their review date, and **at most five**
-   numbered proposals (evidence ids, target layer acef / stack / host, expected effect, how it is measured). The
-   coordinator writes the judgment parts on top (`method/WEEKLY_RETRO.md`); the owner answers by number
+   numbered proposals (evidence ids, target layer acef / stack / host, expected effect, how it is measured). Each
+   coordinator then fills only its own project's rows: the proposals whose line says `Candidate from <project>` for
+   its project, and its project's sentence in section 1 (`method/WEEKLY_RETRO.md`). The owner still decides by number
    (`acef-retro --project <p> --answer 1=accept --answer "2=defer:<why>"`), recorded in the same file. `acef-note due`
-   (run at session start next to the version check) prints `RETRO DUE` when the last retro is seven days old and
-   `RULE REVIEW DUE` for rules past their review date. `acef-note digest --write` still works and pre-groups entries
+   (run at session start next to the version check) prints `RETRO DUE` when no retro was prepared in the last seven
+   days (the job is not loaded or keeps failing) and `RULE REVIEW DUE` for rules past their review date. `acef-note digest --write` still works and pre-groups entries
    by mode with repeat counts and cost sums; a retro's `Through:` date also marks entries as digested. Typical modes are wrong
    sizing, ceremony that does not fit the route, review rounds, test scope, infrastructure, and lost state. Each mode
    lists its occurrences with a source and a cost (hours, rounds, defects).

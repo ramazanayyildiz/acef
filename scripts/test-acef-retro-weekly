@@ -1,0 +1,65 @@
+#!/bin/bash
+# test-acef-retro-weekly — the Monday retro job, in a throwaway store and a temp LaunchAgents dir (never the real
+# ACEF_FEEDBACK_DIR or ~/Library/LaunchAgents; launchctl is never called: --no-load). ACEF_NOW pins the clock.
+set -u
+HERE=$(cd "$(dirname "$0")" && pwd -P)
+JOB="$HERE/acef-retro-weekly"
+NOTE="$HERE/acef-note"
+TMP=$(mktemp -d)
+trap 'rm -rf "$TMP"' EXIT
+export ACEF_FEEDBACK_DIR="$TMP/store" TZ=UTC
+ok=0; bad=0
+check() { if eval "$2"; then printf 'ok   %s\n' "$1"; ok=$((ok + 1)); else printf 'FAIL %s\n' "$1"; bad=$((bad + 1)); fi; }
+R="$ACEF_FEEDBACK_DIR/retros"
+
+out=$(ACEF_NOW=2026-12-02T12:00:00Z "$NOTE" due)
+check "RETRO DUE names the job by its full path and the last complete week" 'echo "$out" | grep -qF "RETRO DUE: no weekly retro yet; is the weekly job loaded? ($JOB --install-launchd); one run now: acef-retro --all --week 2026-W48"'
+
+mkdir -p "$ACEF_FEEDBACK_DIR/log"
+touch "$TMP/stamp"   # bytecode written after this is ours (other tests may leave theirs behind)
+printf 'demo-1 | 2026-11-25 | tooling,runner | 30min | inside W48 | | x\n' > "$ACEF_FEEDBACK_DIR/log/demo.md"
+out=$(ACEF_NOW=2026-12-02T12:00:00Z "$JOB"); rc=$?
+check "a Wednesday run writes the last complete week (W48), exit 0" '[ $rc -eq 0 ] && [ -f "$R/2026-W48.md" ] && echo "$out" | grep -q "2026-W48"'
+check "the window is Monday to Sunday of that week" 'grep -q "^Window: 2026-11-23 .. 2026-11-29$" "$R/2026-W48.md" && grep -q "^Through: 2026-11-29$" "$R/2026-W48.md"'
+check "it is an --all retro (Projects line, no per-project file)" 'grep -q "^Projects: demo$" "$R/2026-W48.md" && ! ls "$R" | grep -q "W48-"'
+check "no bytecode left next to the scripts" '[ -z "$(find "$HERE" -maxdepth 2 -name "*.pyc" -newer "$TMP/stamp" 2>/dev/null)" ]'
+
+printf '| 1 | accept | owner: coord-1 | 2026-12-03 |\n' >> "$R/2026-W48.md"   # stands in for the owner's answers
+sum=$(cksum < "$R/2026-W48.md")
+out=$(ACEF_NOW=2026-12-06T23:00:00Z "$JOB"); rc=$?
+check "a second run in the same week: exists, exit 0, file unchanged" '[ $rc -eq 0 ] && echo "$out" | grep -q "2026-W48.md exists; not overwritten" && [ "$(cksum < "$R/2026-W48.md")" = "$sum" ]'
+
+ACEF_NOW=2026-12-07T09:07:00Z "$JOB" --log "$TMP/logs/job.log" >/dev/null; rc=$?
+check "the Monday run prepares the week that just ended (W49), into --log" '[ $rc -eq 0 ] && [ -f "$R/2026-W49.md" ] && grep -q "acef-retro-weekly .*: 2026-W49" "$TMP/logs/job.log" && grep -q "2026-W49.md$" "$TMP/logs/job.log"'
+ACEF_NOW=2026-12-07T10:00:00Z "$JOB" --log "$TMP/logs/job.log" >/dev/null
+check "--log appends (two runs, two headers)" '[ "$(grep -c "^acef-retro-weekly " "$TMP/logs/job.log")" = 2 ]'
+check "RETRO DUE quiet after the job ran" '! ACEF_NOW=2026-12-07T10:00:00Z "$NOTE" due | grep -q "RETRO DUE"'
+
+ACEF_NOW=2027-01-04T09:07:00Z "$JOB" >/dev/null; rc=$?
+check "across the year end the last complete week is 2026-W53" '[ $rc -eq 0 ] && grep -q "^Window: 2026-12-28 .. 2027-01-03$" "$R/2026-W53.md"'
+
+out=$("$JOB" --week 2026-44 2>&1); rc=$?
+check "a failing acef-retro is exit 1, with its message" '[ $rc -eq 1 ] && echo "$out" | grep -q "acef-retro: --week looks like"'
+check "a bad schedule value is a usage error (exit 2)" '"$JOB" --install-launchd --hour 24 --agents-dir "$TMP/x" --no-load >/dev/null 2>&1; [ $? -eq 2 ] && ! [ -e "$TMP/x" ]'
+
+A="$TMP/agents"
+"$JOB" --install-launchd --agents-dir "$A" --python /usr/bin/python3 --log "$TMP/l.log" --no-load >/dev/null
+P="$A/com.acef.retro-weekly.plist"
+check "install writes the default-label plist (no launchctl with --no-load)" '[ -f "$P" ]'
+check "plist: Monday 09:07, RunAtLoad, pinned python and PATH, this script, log, store" 'python3 - "$P" "$JOB" "$ACEF_FEEDBACK_DIR" <<EOF
+import plistlib, sys
+d = plistlib.load(open(sys.argv[1], "rb"))
+assert d["Label"] == "com.acef.retro-weekly", d
+assert d["StartCalendarInterval"] == {"Weekday": 1, "Hour": 9, "Minute": 7}, d
+assert "StartInterval" not in d and d["RunAtLoad"] is True, d
+assert d["ProgramArguments"] == ["/usr/bin/python3", sys.argv[2], "--log", d["StandardOutPath"]], d["ProgramArguments"]
+assert d["StandardOutPath"].endswith("l.log") and d["StandardErrorPath"] == d["StandardOutPath"], d
+assert "/usr/bin" in d["EnvironmentVariables"]["PATH"] and d["EnvironmentVariables"]["ACEF_FEEDBACK_DIR"] == sys.argv[3], d
+EOF'
+"$JOB" --install-launchd --agents-dir "$A" --label test.acef.retro --weekday 5 --hour 17 --minute 30 --no-load >/dev/null
+check "--weekday/--hour/--minute and --label are honoured" 'python3 -c "import plistlib,sys;d=plistlib.load(open(sys.argv[1],\"rb\"));sys.exit(d[\"StartCalendarInterval\"]!={\"Weekday\":5,\"Hour\":17,\"Minute\":30})" "$A/test.acef.retro.plist"'
+"$JOB" --uninstall-launchd --agents-dir "$A" --no-load >/dev/null
+"$JOB" --uninstall-launchd --agents-dir "$A" --label test.acef.retro --no-load >/dev/null
+check "uninstall removes the plists" '! [ -e "$P" ] && ! [ -e "$A/test.acef.retro.plist" ]'
+echo "acef-retro-weekly tests: $ok passed, $bad failed"
+[ "$bad" -eq 0 ]

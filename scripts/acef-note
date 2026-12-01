@@ -22,8 +22,9 @@ Usage:
   acef-note status <id>
   acef-note version             short stamp v<entries>.<rules-hash>; record it next to "Bilinen tuzaklar"
   acef-note check <stamp> [--tags ..] [--text ..]   exit 0 "unchanged" / exit 1 + only the newer matching entries
-  acef-note due                 undigested entries, RETRO DUE, rules past their review date, ALERT OPEN / ALERT OVERDUE /
-                                ALERT ACKED-STALE (acked, still breaching after the recheck time), DETECT STALE /
+  acef-note due                 undigested entries, RETRO DUE (no retro prepared in 7 days: the weekly job
+                                acef-retro-weekly is not loaded or failing), rules past their review date,
+                                ALERT OPEN / ALERT OVERDUE / ALERT ACKED-STALE (acked, still breaching after the recheck time), DETECT STALE /
                                 UNCONFIGURED / UNREGISTERED (detection-loop coverage: hosts not polled for 2 h, hosts
                                 without a detectors config, log projects with 3+ entries in 14 days and no hosts/ file;
                                 hosts/ignore.txt lists projects that are not hosts)
@@ -336,11 +337,16 @@ def cmd_due(args):
     today = now_utc().astimezone().date().isoformat()
     print(f"undigested entries since {since}: {len(rows)}")
     # The weekly retro (scripts/acef-retro) replaced the digest as the owner-facing step; `digest` still works.
+    # The machine job (scripts/acef-retro-weekly) prepares it every Monday; RETRO DUE means that job is not loaded or
+    # failing, and the one-off command is the job's own (the last complete week), so its file is the job's file.
     last = last_retro(base)
+    job = Path(__file__).resolve().parent / "acef-retro-weekly"   # not on PATH: name it by its path when it is here
+    run = (f"is the weekly job loaded? ({job if job.exists() else 'acef-retro-weekly'} --install-launchd); one run "
+           f"now: acef-retro --all --week {previous_week(now_utc())}")
     if not last:
-        print("RETRO DUE: no weekly retro yet; run: acef-retro --all")
+        print(f"RETRO DUE: no weekly retro yet; {run}")
     elif (now_utc().date() - last).days >= 7:
-        print(f"RETRO DUE: last weekly retro prepared {last.isoformat()}; run: acef-retro --all")
+        print(f"RETRO DUE: last weekly retro prepared {last.isoformat()}; {run}")
     for name, review in rules_past_review(base, today):
         print(f"RULE REVIEW DUE: {name} (review-by {review})")
     for line in detect_lines(base, now_utc()):
@@ -437,6 +443,12 @@ def rules_past_review(base: Path, today: str):
         status = re.search(r"^Status: (\S+)", text, re.M)
         if review and review.group(1) <= today and (not status or status.group(1) in ("shipped", "measuring")):
             yield rule.name, review.group(1)
+
+
+def previous_week(now: dt.datetime) -> str:
+    """The last complete ISO week before `now` (local time) as YYYY-Www: the week the Monday job prepares."""
+    year, week, _ = (now.astimezone().date() - dt.timedelta(days=7)).isocalendar()
+    return f"{year}-W{week:02d}"
 
 
 def last_retro(base: Path):
