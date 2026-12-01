@@ -29,12 +29,14 @@
     "cli": [
       "scripts/acef-detect",
       "scripts/acef-retro",
+      "scripts/acef-retro-weekly",
       "scripts/acef-note",
       "scripts/install-acef-tools"
     ],
     "tests": [
       "scripts/test-acef-detect",
       "scripts/test-acef-retro",
+      "scripts/test-acef-retro-weekly",
       "scripts/test-acef-note",
       "scripts/slice/selfcheck.sh",
       "scripts/test-install-acef-tools"
@@ -48,9 +50,15 @@
     "Durations are wall clock from git timestamps and file times (nights and weekends included); cycle-time starts are unknown when a branch began before the history window.",
     "Tests (slow or flaky suites) are not covered in this first version.",
     "Stale acks need a breach observation: acks made before this version carry no breach record and become stale only after a later poll still sees them breaching after the recheck time; an acked alert that is only UNSEEN is never marked stale (the weekly retro still lists it as acked and open).",
-    "The run-item index (alerts/<project>.index.json) is a speed cache, not a source of truth: --no-cache is the reference answer. Only acef-detect writes it, under the project's alert lock. Corruption, truncation, mistaken hand edits and old formats are cache misses (per-row salted sha256 checksum, shape checks at use); a deliberately forged row with a valid checksum, or a file rewritten with its old mtime_ns and size, is out of scope."
+    "The run-item index (alerts/<project>.index.json) is a speed cache, not a source of truth: --no-cache is the reference answer. Only acef-detect writes it, under the project's alert lock. Corruption, truncation, mistaken hand edits and old formats are cache misses (per-row salted sha256 checksum, shape checks at use); a deliberately forged row with a valid checksum, or a file rewritten with its old mtime_ns and size, is out of scope.",
+    "The weekly retro job (scripts/acef-retro-weekly, com.acef.retro-weekly) is wired, not installed: Ram loads it per machine with --install-launchd from the ACEF checkout that stays. It prepares the draft only; the judgment rows stay with each project's coordinator, and RETRO DUE is the only signal that the job is not running."
   ],
   "evidence": [
+    {
+      "layer": "tests",
+      "ref": "scripts/test-acef-note",
+      "note": "2026-12-02 RETRO DRAFT: 44 checks passed (+8): this week's draft names unfilled candidate rows by project (multi-line rows, a decided row left out), only the newest week and only YYYY-Www files, a per-project retro gets its own line, a hand-run --project file of the current week does not hide the job's --all draft (fails on the first version, which took one newest week across all files), a filled or quiet week prints nothing, a draft older than seven days is left to RETRO DUE. scripts/test-acef-retro +3: RETRO DRAFT on the generator's own draft, decided rows left out, none once every row is decided. A read-only run on copies of the real 2026-W48/W49 drafts printed b2press (2,3,4), mbt (5) and b2press (4), mbt (5)."
+    },
     {
       "layer": "tests",
       "ref": "scripts/test-acef-detect",
@@ -105,6 +113,16 @@
       "layer": "tests",
       "ref": "scripts/test-acef-detect",
       "note": "2026-10-27 review r3 (Codex, two P2s): 194 checks passed (+6): rows carry a checksum; an edited value with the old checksum is a miss (nonblank true over an empty result, verdict flipped REVISE->ACCEPT); a version-1 index is ignored; a findall of the wrong shape is recomputed by its consumer, no crash; findall shape follows the regex's group count. The six checks fail on 6e30731."
+    },
+    {
+      "layer": "tests",
+      "ref": "scripts/test-acef-retro-weekly",
+      "note": "2026-12-02: 16 checks passed: RETRO DUE names the job and the last complete week; a run writes the last complete ISO week (Monday to Sunday, across the year end to 2026-W53) as an --all retro; a second run in the same week leaves the file unchanged and exits 0; --log appends; a failing acef-retro is exit 1; the plist has StartCalendarInterval Monday 09:07, RunAtLoad, pinned python and PATH, this script and the store; --no-load never calls launchctl; uninstall removes the plist."
+    },
+    {
+      "layer": "tests",
+      "ref": "scripts/test-acef-retro",
+      "note": "2026-12-02 broken host: 59 checks passed (+6): --all with one host whose registered config file is gone, one unreadable registration and one registered repo that is gone exits 0, keeps the good host's numbers, gives each broken host its row and one note line naming it and the reason; an explicit --config that cannot be read is still an error. Five of the new checks fail on dadb977 (the whole retro exits on the missing config)."
     }
   ],
   "createdAt": "2026-10-27"

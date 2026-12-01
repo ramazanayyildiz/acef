@@ -1,0 +1,127 @@
+#!/usr/bin/env python3
+"""acef-retro-weekly: the weekly retro draft, prepared by the machine every Monday (method/FEEDBACK_LOOP.md "Weekly
+cycle"; owner decision 2026-12-02: the retro was not run from 2026-11-21 to 2026-12-02 because every coordinator
+read the cross-project run as someone else's job).
+
+Usage:
+  acef-retro-weekly [--week YYYY-Www] [--log FILE]
+  acef-retro-weekly --install-launchd [--weekday 1] [--hour 9] [--minute 7] [--label L] [--agents-dir DIR]
+                    [--python PATH] [--log FILE] [--no-load]
+  acef-retro-weekly --uninstall-launchd [--label L] [--agents-dir DIR] [--no-load]
+
+A run calls `acef-retro --all --week <last complete ISO week>` (Monday to Sunday before today, local time; ACEF_NOW
+pins the clock) with the same interpreter and prints its output, or appends it to --log (kept under 2 MB, one .1
+rotation). A whole past week, not "the last seven days up to now": no hours fall between two retros, and the file's
+label names the days it covers. acef-retro never overwrites a retro (the owner's answers live in it) and this script
+never passes --force: when retros/<week>.md exists, a run only says so and exits 0.
+
+--install-launchd writes <agents-dir>/<label>.plist (default ~/Library/LaunchAgents, label com.acef.retro-weekly,
+Monday 09:07 local time; RunAtLoad, so a Monday missed while the Mac was off is caught at the next login; PATH pinned,
+this script's own path, log ~/Library/Logs/acef-retro-weekly.log) and loads it with launchctl unless --no-load.
+Install from the checkout that stays (the plist pins this file's path). `acef-note due` prints RETRO DUE when no
+retro was prepared in seven days: the job is not loaded or keeps failing.
+
+Exit 0 a retro was written or already exists, 1 acef-retro failed, 2 usage error.
+"""
+import sys
+
+sys.dont_write_bytecode = True   # loading acef-note and acef-detect-all must not leave __pycache__ behind
+
+import argparse  # noqa: E402
+import importlib.machinery
+import importlib.util
+import os
+import plistlib
+import shutil
+import subprocess
+import time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+LABEL = "com.acef.retro-weekly"
+LOG = "~/Library/Logs/acef-retro-weekly.log"
+
+
+def load_source(name: str, path: Path):
+    loader = importlib.machinery.SourceFileLoader(name, str(path))
+    spec = importlib.util.spec_from_loader(name, loader)
+    module = importlib.util.module_from_spec(spec)
+    loader.exec_module(module)
+    return module
+
+
+note = load_source("acef_note", HERE / "acef-note")
+detect_all = load_source("acef_detect_all", HERE / "acef-detect-all")   # PATH, open_log, launchctl, uninstall
+
+
+def run(args, out) -> int:
+    week = args.week or note.previous_week(note.now_utc())
+    print(f"acef-retro-weekly {time.strftime('%FT%T')}: {week}", file=out, flush=True)
+    path = note.root() / "retros" / f"{week}.md"
+    if path.exists():
+        print(f"{path} exists; not overwritten (the owner's answers live in it)", file=out)
+        return 0
+    res = subprocess.run([sys.executable, str(HERE / "acef-retro"), "--all", "--week", week], capture_output=True,
+                         text=True, env=dict(os.environ, PATH=os.environ.get("PATH") or detect_all.PATH))
+    text = (res.stdout + res.stderr).rstrip()
+    if text:
+        print(text, file=out)
+    if res.returncode:
+        print(f"acef-retro-weekly: acef-retro exit {res.returncode}", file=out)
+    return 1 if res.returncode else 0
+
+
+def install(args) -> int:
+    agents = Path(args.agents_dir).expanduser()
+    agents.mkdir(parents=True, exist_ok=True)
+    plist = agents / f"{args.label}.plist"
+    python = args.python or shutil.which("python3", path=detect_all.PATH) or sys.executable
+    log = str(Path(args.log or LOG).expanduser())
+    env = {"PATH": detect_all.PATH, "HOME": str(Path.home())}
+    if os.environ.get("ACEF_FEEDBACK_DIR"):
+        env["ACEF_FEEDBACK_DIR"] = str(note.root())
+    when = {"Weekday": args.weekday, "Hour": args.hour, "Minute": args.minute}
+    body = {"Label": args.label, "ProgramArguments": [python, str(Path(__file__).resolve()), "--log", log],
+            "StartCalendarInterval": when, "RunAtLoad": True, "EnvironmentVariables": env,
+            "StandardOutPath": log, "StandardErrorPath": log, "ProcessType": "Background", "LowPriorityIO": True}
+    plist.write_bytes(plistlib.dumps(body))
+    print(f"wrote {plist} (weekday {args.weekday} {args.hour:02d}:{args.minute:02d} local, {python})")
+    if args.no_load:
+        return 0
+    domain = f"gui/{os.getuid()}"
+    detect_all.launchctl("bootout", f"{domain}/{args.label}")
+    res = detect_all.launchctl("bootstrap", domain, str(plist))
+    if res.returncode:
+        print(f"launchctl bootstrap failed: {res.stderr.strip()}", file=sys.stderr)
+        return 1
+    print(f"loaded {domain}/{args.label}; log {log}")
+    return 0
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--week", default="", help="YYYY-Www instead of the last complete week")
+    ap.add_argument("--log", default="")
+    ap.add_argument("--install-launchd", action="store_true")
+    ap.add_argument("--uninstall-launchd", action="store_true")
+    ap.add_argument("--weekday", type=int, default=1, choices=range(0, 8), metavar="0-7",
+                    help="launchd weekday: 1 Monday, 0 or 7 Sunday")
+    ap.add_argument("--hour", type=int, default=9, choices=range(0, 24), metavar="0-23")
+    ap.add_argument("--minute", type=int, default=7, choices=range(0, 60), metavar="0-59")
+    ap.add_argument("--label", default=LABEL)
+    ap.add_argument("--agents-dir", default="~/Library/LaunchAgents")
+    ap.add_argument("--python", default="")
+    ap.add_argument("--no-load", action="store_true")
+    args = ap.parse_args()
+    if args.install_launchd:
+        return install(args)
+    if args.uninstall_launchd:
+        return detect_all.uninstall(args)
+    if args.log:
+        with detect_all.open_log(args.log) as out:
+            return run(args, out)
+    return run(args, sys.stdout)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

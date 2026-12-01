@@ -13,10 +13,21 @@ effect unmeasured. The weekly view does not acknowledge, resolve or reopen alert
 For the two pilot reviews, use the sampling definitions in `method/FEEDBACK_LOOP.md` and record the actual number of eligible jobs. Keep a project's deferral or delivery separate from its measured result.
 
 1. Run `acef-note due` and `acef-detect --repo <host>` once, so overdue alerts and the last poll are current.
-2. Run `acef-retro --all` (or `--project <p>`). It refuses to overwrite an existing retro, because the owner's answers
-   live in it; regenerate with `--force` only before the owner has answered.
+2. The weekly job (`scripts/acef-retro-weekly`, Monday 09:07) has already run `acef-retro --all --week <last week>`.
+   Run it by hand only when `acef-note due` prints `RETRO DUE`, with the command that line names (or `--project <p>`).
+   `acef-retro` refuses to overwrite an existing retro, because the owner's answers live in it; regenerate with
+   `--force` only before anyone has filled a row or the owner has answered.
 3. Open the file in the store (`retros/<YYYY>-W<ww>.md`). Leave the collected tables and lines as they are; they are
    the evidence. Replace only the `<coordinator>` placeholders and the HTML comments.
+
+## Who fills which rows
+
+The job prepares the draft every Monday; it writes no judgment. Each coordinator fills only its own project's rows:
+the proposals whose line says `Candidate from <project> …` for its project, and one sentence for its project in
+section 1, under the table, starting with the project name. Rows of other projects stay as they are. The owner still
+decides by number, row by row, whoever filled the row. Until then `acef-note due` prints `RETRO DRAFT <week>: unfilled
+rows for <project> (<rows>), …` at every session start: a coordinator looks for its own project in that list. It
+counts candidate rows only; the section 1 sentence is not tracked.
 
 ## Section by section
 

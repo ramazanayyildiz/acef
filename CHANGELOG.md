@@ -16,6 +16,37 @@ proven, or installed.
 Update this file in the same PR whenever ACEF itself gains or changes a flow, gate, validator, hook, skill, installer behavior, workflow,
 or evidence contract. Do not use it to claim implementation status; link to the capability record for that.
 
+## Unreleased — Weekly retro job; each coordinator fills its own rows (2026-12-02)
+
+Why: no weekly retro was run from 2026-11-21 to 2026-12-02 (central log acef-10). Every coordinator saw `RETRO DUE`
+at session start and read the cross-project `acef-retro --all` as someone else's job (CRM 15 and 29 Nov, olmadikjira
+7 Nov); the method named no one, and no job ran it. Ram decided the job and the method text on 2026-12-02 ("bunları
+ACEF'e yazalım ama orda bilgi olarak bulunsun"; "sen yap: kalıcı").
+- **Weekly job:** new `scripts/acef-retro-weekly` runs `acef-retro --all --week <last complete ISO week>` (Monday to
+  Sunday, so no hours fall between two retros and the label names the days it covers). An existing retro is never
+  overwritten (exit 0, "exists"); `--force` is never passed. `--install-launchd` / `--uninstall-launchd` mirror
+  `acef-detect-all` (plist via plistlib, `--agents-dir`, `--no-load`): label `com.acef.retro-weekly`, Monday 09:07
+  local time, RunAtLoad (a Monday missed while the Mac was off runs at the next login), log
+  `~/Library/Logs/acef-retro-weekly.log`. `acef-note due`'s `RETRO DUE` now asks whether the job is loaded, names
+  the job by its full path (it is not on PATH) and gives the job's own one-off command. Nothing is installed by this
+  change.
+- **`--all` survives one broken host (added by the watch, not an owner decision):** from 2026-11-26 to 2026-12-02
+  `hosts/b2press.json` named a config file that was gone, and `acef-retro --all` exited for every project. A
+  registration that cannot be read, a registered repo that is gone, or a detectors config that cannot be read now
+  skips that host's numbers with one line in section 1 (`<project>: <reason>: host numbers unknown`); the other hosts
+  count as before. An explicit `--repo`/`--config` that cannot be read is still an error.
+- **Method text, as information (not a rule):** FEEDBACK_LOOP "Weekly cycle" and WEEKLY_RETRO ("Who fills which
+  rows") say the job prepares the draft every Monday, each coordinator fills only its own project's rows (the
+  candidate names its project) and its project's sentence in section 1, and the owner still decides by number. No
+  rule file, detector, alert or activation.
+- **`acef-note due` names unfilled rows (added by the watch, not an owner decision):** with a weekly job the retro is
+  always fresh, so `RETRO DUE` never fires and nobody is told to fill anything. `RETRO DRAFT <week>: unfilled rows for
+  b2press (4), mbt (5) — …` lists, for the newest week of each retro file kind (the `--all` file, each `--project`
+  file) prepared in the last seven days, the projects whose `N. Candidate from <project> …` rows still carry
+  `<coordinator>` and no owner decision. It reads only the
+  proposals section and the decisions table, so the 2026-11-28 section-4 shape does not matter; the section 1
+  sentence is not tracked (one shared comment). Checked against copies of the real W48/W49 drafts.
+
 ## v3.0.0-beta.15 — W47 owner decisions: machine detection poll, invariant inventory, R-3/R-4 review (2026-11-22)
 
 Why: the 2026-W47 digest (`acef-feedback/digests/2026-W47.md`) found the detection loop had not polled any host since

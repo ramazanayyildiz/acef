@@ -80,5 +80,42 @@ check "DETECT UNREGISTERED lists an active log project" 'echo "$due" | grep -q "
 check "a registered project is not unregistered" '! echo "$due" | grep -q "UNREGISTERED: .*alpha ("'
 printf 'omega  # not a host\n' > "$H/ignore.txt"
 check "hosts/ignore.txt silences a project" '! "$NOTE" due | grep -q "UNREGISTERED: .*omega"'
+# RETRO DRAFT (2026-12-02): this week's draft names the projects whose candidate rows still carry <coordinator> and
+# no owner decision. Keyed only on "N. Candidate from <project>" and <coordinator>; section 4's shape (the later
+# "Rules past their review date or with open activation alerts" heading here) does not matter.
+RT="$ACEF_FEEDBACK_DIR/retros"; mkdir -p "$RT"
+draft() { # <file> <prepared> <proposal lines> <decision rows>
+    printf '# ACEF weekly retro\n\nPrepared: %s (acef-retro: data only)\nStatus: draft\n\n## 1. What went well (numbers)\n\n<!-- coordinator: one or two sentences on what went well, citing the numbers above. -->\n\n## 4. Rules past their review date or with open activation alerts\n\n- R-2.md (review-by 2026-11-28) — measuring\n  - b2press: b2press-A61 · deferred\n\n## 5. Proposed changes (at most 5; the owner answers by number)\n\n<!-- coordinator: rewrite, merge or delete the candidates; keep at most five. -->\n\n%b\n## Owner decisions\n\n| # | decision (accept / reject / defer) | note | date |\n|---|---|---|---|\n%b' "$2" "$3" "$4" > "$RT/$1"
+}
+P1='1. Candidate from unusualspace-crm log, mode `testscope` — change: (layer: **host**) add a dry-run script · evidence: unusualspace-crm-654\n   Family: an earlier runner broken by a later slice: unusualspace-crm-665 · expected effect: one fewer round\n'
+P2='2. Candidate from b2press alerts, detector `forgotten_session` — change: <coordinator> · evidence: b2press-A100 · expected effect: <coordinator>\n'
+P3='3. Candidate from unusualspace-crm log, mode `rounds` — change: P3 enters TAM only at intake · evidence: unusualspace-crm-700\n   expected effect: <coordinator>\n'
+P4='4. Candidate from b2press log, mode `testscope` — change: <coordinator> · evidence: b2press-582 · expected effect: <coordinator>\n'
+P5='5. Candidate from mbt log, mode `rounds` — change: <coordinator> · evidence: mbt-4 · expected effect: <coordinator>\n'
+D='| 1 | pending | | |\n| 2 | reject | not now | 2026-12-02 |\n| 3 | pending | | |\n| 4 | pending | | |\n| 5 | pending | | |\n'
+draft 2026-W49.md 2026-12-02 "$P1$P2$P3$P4$P5" "$D"
+draft 2026-W48.md 2026-12-02 "$P2" '| 2 | pending | | |\n'
+draft 2026-11-21-test-speed.md 2026-12-02 '1. Candidate from kappa log, mode `infra` — change: <coordinator>\n' '| 1 | pending | | |\n'
+due=$(ACEF_NOW=2026-12-02T12:00:00Z "$NOTE" due)
+check "RETRO DRAFT names unfilled rows by project (multi-line rows, decided row 2 left out)" 'echo "$due" | grep -q "^RETRO DRAFT 2026-W49: unfilled rows for unusualspace-crm (3), b2press (4), mbt (5) — each coordinator fills its own project.s rows: .*/retros/2026-W49.md$"'
+check "only the newest week; ad-hoc retro files are not drafts" '! echo "$due" | grep -q "RETRO DRAFT 2026-W48" && ! echo "$due" | grep -q kappa'
+check "a fresh draft: no RETRO DUE next to RETRO DRAFT" '! echo "$due" | grep -q "RETRO DUE"'
+draft 2026-W49-mbt.md 2026-12-02 "$P5" '| 5 | pending | | |\n'
+check "a per-project retro of the same week gets its own line" 'ACEF_NOW=2026-12-02T12:00:00Z "$NOTE" due | grep -q "^RETRO DRAFT 2026-W49-mbt: unfilled rows for mbt (5) —"'
+rm "$RT/2026-W49-mbt.md"
+draft 2026-W50-crm.md 2026-12-02 '1. Candidate from unusualspace-crm log, mode `infra` — change: <coordinator>\n' '| 1 | pending | | |\n'
+due=$(ACEF_NOW=2026-12-02T12:00:00Z "$NOTE" due)
+check "a hand-run --project file of the current week does not hide the job's --all draft" 'echo "$due" | grep -q "^RETRO DRAFT 2026-W49: unfilled rows for unusualspace-crm (3), b2press (4), mbt (5) —" && echo "$due" | grep -q "^RETRO DRAFT 2026-W50-crm: unfilled rows for unusualspace-crm (1) —"'
+rm "$RT/2026-W50-crm.md"
+P4F='4. Candidate from b2press log, mode `testscope` — change: run the affected tests first · evidence: b2press-582 · expected effect: half the reruns\n'
+P5F='5. Candidate from mbt log, mode `rounds` — change: one review brief line · evidence: mbt-4 · expected effect: one round less\n'
+P3F='3. Candidate from unusualspace-crm log, mode `rounds` — change: P3 enters TAM only at intake · evidence: unusualspace-crm-700\n   expected effect: two rounds less\n'
+draft 2026-W49.md 2026-12-02 "$P1$P2$P3F$P4F$P5F" "$D"
+check "every row filled (or decided): no RETRO DRAFT" '! ACEF_NOW=2026-12-02T12:00:00Z "$NOTE" due | grep -q "RETRO DRAFT"'
+draft 2026-W49.md 2026-12-02 '1. <coordinator, or delete: no repeats this week>\n' '| 1 | pending | | |\n'
+check "a quiet week (no candidates) prints no RETRO DRAFT" '! ACEF_NOW=2026-12-02T12:00:00Z "$NOTE" due | grep -q "RETRO DRAFT"'
+draft 2026-W49.md 2026-12-02 "$P4" '| 4 | pending | | |\n'
+due=$(ACEF_NOW=2026-12-10T12:00:00Z "$NOTE" due)
+check "a draft older than seven days is left to RETRO DUE" '! echo "$due" | grep -q "RETRO DRAFT" && echo "$due" | grep -q "^RETRO DUE: last weekly retro prepared 2026-12-02"'
 echo "acef-note tests: $ok passed, $bad failed"
 [ "$bad" -eq 0 ]

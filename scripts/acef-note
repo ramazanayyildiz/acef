@@ -22,8 +22,11 @@ Usage:
   acef-note status <id>
   acef-note version             short stamp v<entries>.<rules-hash>; record it next to "Bilinen tuzaklar"
   acef-note check <stamp> [--tags ..] [--text ..]   exit 0 "unchanged" / exit 1 + only the newer matching entries
-  acef-note due                 undigested entries, RETRO DUE, rules past their review date, ALERT OPEN / ALERT OVERDUE /
-                                ALERT ACKED-STALE (acked, still breaching after the recheck time), DETECT STALE /
+  acef-note due                 undigested entries, RETRO DUE (no retro prepared in 7 days: the weekly job
+                                acef-retro-weekly is not loaded or failing), RETRO DRAFT (the newest fresh weekly
+                                retro still has "Candidate from <project>" rows with <coordinator> and no owner
+                                decision, listed by project), rules past their review date,
+                                ALERT OPEN / ALERT OVERDUE / ALERT ACKED-STALE (acked, still breaching after the recheck time), DETECT STALE /
                                 UNCONFIGURED / UNREGISTERED (detection-loop coverage: hosts not polled for 2 h, hosts
                                 without a detectors config, log projects with 3+ entries in 14 days and no hosts/ file;
                                 hosts/ignore.txt lists projects that are not hosts)
@@ -336,11 +339,18 @@ def cmd_due(args):
     today = now_utc().astimezone().date().isoformat()
     print(f"undigested entries since {since}: {len(rows)}")
     # The weekly retro (scripts/acef-retro) replaced the digest as the owner-facing step; `digest` still works.
+    # The machine job (scripts/acef-retro-weekly) prepares it every Monday; RETRO DUE means that job is not loaded or
+    # failing, and the one-off command is the job's own (the last complete week), so its file is the job's file.
     last = last_retro(base)
+    job = Path(__file__).resolve().parent / "acef-retro-weekly"   # not on PATH: name it by its path when it is here
+    run = (f"is the weekly job loaded? ({job if job.exists() else 'acef-retro-weekly'} --install-launchd); one run "
+           f"now: acef-retro --all --week {previous_week(now_utc())}")
     if not last:
-        print("RETRO DUE: no weekly retro yet; run: acef-retro --all")
+        print(f"RETRO DUE: no weekly retro yet; {run}")
     elif (now_utc().date() - last).days >= 7:
-        print(f"RETRO DUE: last weekly retro prepared {last.isoformat()}; run: acef-retro --all")
+        print(f"RETRO DUE: last weekly retro prepared {last.isoformat()}; {run}")
+    for line in retro_drafts(base, now_utc()):
+        print(line)
     for name, review in rules_past_review(base, today):
         print(f"RULE REVIEW DUE: {name} (review-by {review})")
     for line in detect_lines(base, now_utc()):
@@ -437,6 +447,72 @@ def rules_past_review(base: Path, today: str):
         status = re.search(r"^Status: (\S+)", text, re.M)
         if review and review.group(1) <= today and (not status or status.group(1) in ("shipped", "measuring")):
             yield rule.name, review.group(1)
+
+
+def previous_week(now: dt.datetime) -> str:
+    """The last complete ISO week before `now` (local time) as YYYY-Www: the week the Monday job prepares."""
+    year, week, _ = (now.astimezone().date() - dt.timedelta(days=7)).isocalendar()
+    return f"{year}-W{week:02d}"
+
+
+WEEKLY_RETRO = re.compile(r"^(?P<week>\d{4}-W\d{2})(?P<kind>-[a-z0-9][a-z0-9-]*)?\.md$")
+PROPOSAL = re.compile(r"^(?P<n>\d+)\. ")
+CANDIDATE = re.compile(r"^\d+\. Candidate from (?P<project>[a-z0-9][a-z0-9-]*) ")
+
+
+def unfilled_rows(text: str) -> dict:
+    """{project: [row numbers]} of the proposals that still carry a `<coordinator>` placeholder and have no owner
+    decision. A proposal is its `N. Candidate from <project> …` line and the lines under it, up to the next numbered
+    line or heading. Only the proposals section is read: the other sections' shapes vary between versions."""
+    head, _, decisions = text.partition("## Owner decisions")
+    decided = {int(n) for n, d in re.findall(r"(?m)^\| (\d+) \| (\w+) \|", decisions) if d != "pending"}
+    section = re.search(r"(?m)^##[^\n]*Proposed changes[^\n]*$", head)
+    blocks = []
+    for line in head[section.end() if section else 0:].splitlines():
+        if line.startswith("#"):
+            blocks.append(None)
+        elif PROPOSAL.match(line):
+            project = CANDIDATE.match(line)
+            blocks.append([int(PROPOSAL.match(line).group("n")), project and project.group("project"), line])
+        elif blocks and blocks[-1]:
+            blocks[-1][2] += "\n" + line
+    rows = {}
+    for n, project, body in filter(None, blocks):
+        if project and "<coordinator>" in body and n not in decided:
+            rows.setdefault(project, []).append(n)
+    return rows
+
+
+def retro_drafts(base: Path, now: dt.datetime) -> list:
+    """RETRO DRAFT lines: for each kind of weekly retro (the --all file, each --project file) prepared in the last
+    seven days, its newest week's projects whose proposal rows are still unfilled. Per kind, so a hand-run
+    `--project <p>` file (labelled with the current week) does not hide the job's --all draft of the last week. Each
+    coordinator fills only its own project's rows (method/WEEKLY_RETRO.md "Who fills which rows"); a stale draft is
+    left to RETRO DUE."""
+    fresh = []
+    for path in (base / "retros").glob("*.md"):
+        week = WEEKLY_RETRO.match(path.name)
+        if not week:
+            continue
+        try:
+            text = path.read_text(errors="replace")
+            prepared = re.search(r"^Prepared: (\d{4}-\d{2}-\d{2})", text, re.M)
+            if prepared and (now.date() - dt.date.fromisoformat(prepared.group(1))).days < 7:
+                fresh.append((week.group("kind") or "", week.group("week"), path, text))
+        except (OSError, ValueError):
+            continue
+    newest = {}
+    for kind, week, path, text in fresh:
+        if kind not in newest or week > newest[kind][0]:
+            newest[kind] = (week, path, text)
+    out = []
+    for _, path, text in sorted(newest.values(), key=lambda f: f[1].name):
+        rows = unfilled_rows(text)
+        if rows:
+            listed = ", ".join(f"{p} ({','.join(map(str, ns))})" for p, ns in sorted(rows.items(), key=lambda r: r[1]))
+            out.append(f"RETRO DRAFT {path.stem}: unfilled rows for {listed} — each coordinator fills its own "
+                       f"project's rows: {path}")
+    return out
 
 
 def last_retro(base: Path):
