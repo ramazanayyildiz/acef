@@ -146,6 +146,7 @@ def build(base: Path, projects: list, args, now) -> str:
         return ", ".join(hits) or "none"
 
     good, repeats, overdue, notes, acked_open = [], [], [], [], []
+    rule_alerts = {}
     for project in projects:
         entries = []
         log = base / "log" / f"{project}.md"
@@ -212,14 +213,45 @@ def build(base: Path, projects: list, args, now) -> str:
                             "example": loops[0], "cost": "rounds", "rule": covering([], "REVISE"),
                             "layer": "acef (review brief) or host"})
         for a in sorted(states.values(), key=lambda a: a["acked_at"] or a["opened"]):
-            if a["status"] == "acked":   # an ack is a promise to work on it, not a resolution: keep it in view
+            rule_id = a["subject"].partition(":")[0]
+            if (a["detector"] == "inactive_improvement" and rule_id in rule_text
+                    and a["status"] != "resolved"):
+                rule_alerts.setdefault(rule_id, []).append((project, a))
+                continue
+            if a["status"] == "acked":
                 acked_open.append(acked_line(a, hi))
-        for a in states.values():
             if a["status"] == "open" and (a["overdue"] or a["owner"] in ("", "?", "none")):
                 overdue.append(f"- {a['id']} [{a['detector']}] {a['subject']} — owner {a['owner'] or 'NONE'}, "
                                f"ack by {a['ack_by']}{' (OVERDUE)' if a['overdue'] else ''}: {a['summary'][:140]}")
     repeats.sort(key=lambda r: r["count"], reverse=True)
-    past = [f"- {name} (review-by {when})" for name, when in note.rules_past_review(base, end.isoformat())]
+    due = {Path(name).stem for name, _ in note.rules_past_review(base, end.isoformat())}
+    past = []
+    for rule_id in sorted(set(due) | set(rule_alerts)):
+        fields = dict(line.split(": ", 1) for line in rule_text[rule_id].splitlines() if ": " in line)
+        past.append(f"- {rule_id}.md (review-by {fields.get('Review-by', 'unknown')})"
+                    f" — {fields.get('Status', 'unknown')}")
+        past.append(f"  - Activation: {fields.get('Activation', 'unknown')}")
+        if fields.get("Layer"):
+            past.append(f"  - Scope: {fields['Layer']}")
+        if fields.get("Review note"):
+            past.append(f"  - Review: {fields['Review note']}")
+        past.append(f"  - Measurement: {fields.get('Measured by', 'unknown')}"
+                    f" · observed effect: {fields.get('Measured effect', 'not recorded')}")
+        for key, value in fields.items():
+            if key.startswith("Status ") and (not args.project or key[7:] == args.project):
+                past.append(f"  - {key[7:]}: {value}")
+        for project, alert in rule_alerts.get(rule_id, []):
+            state = alert["status"]
+            if state == "deferred":
+                state += f" until {alert['until']} ({alert['reason']})"
+            elif state == "acked":
+                past.append(f"  - {project}: {acked_line(alert, hi)[2:]} · owner {alert['owner'] or 'NONE'}")
+                continue
+            elif alert["overdue"]:
+                state += f" OVERDUE since {alert['ack_by']}"
+            if alert["defer_expired"]:
+                state += f" (deferral expired {alert['until']}: {alert['reason']})"
+            past.append(f"  - {project}: {alert['id']} · {state} · owner {alert['owner'] or 'NONE'}")
     out = [f"# ACEF weekly retro {label}{' — ' + projects[0] if args.project else ''}", "",
            f"Prepared: {now.astimezone().date().isoformat()} (acef-retro: data only; the coordinator writes the "
            f"judgment parts, the owner decides by number)",
@@ -241,7 +273,9 @@ def build(base: Path, projects: list, args, now) -> str:
     out += ["", "## 3. Overdue or unowned alerts", "", *(overdue or ["- none"]), "",
             "Acked, still open (an ack names the slice that owns the wait; it does not end it):", "",
             *(acked_open or ["- none"]), "",
-            "## 4. Rules past their review date", "", *(past or ["- none"]), "",
+            "## 4. Rules past their review date or with open activation alerts", "",
+            "Rule metadata reflects the stored rule file; alert states are as of the window end.", "",
+            *(past or ["- none"]), "",
             f"## 5. Proposed changes (at most {MAX_PROPOSALS}; the owner answers by number)", "",
             "<!-- coordinator: rewrite, merge or delete the candidates; keep at most five. Each needs evidence ids, a "
             "target layer (acef / stack / host), the expected effect and how it will be measured. -->", ""]

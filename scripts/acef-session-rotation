@@ -58,8 +58,10 @@ def main():
     print(f"ACEF session rotation due ({why}; rule: {ROTATE_COMPACTIONS} compactions or {ROTATE_HOURS} h, "
           "method/MODEL_CHOICE.md, Waiting). If this is a long-running coordinator or main session: finish the "
           "current step, write the project's handoff note (HANDOFF.md or the file the project names) with the live "
-          "state, open items and any decision that so far exists only in this chat, then tell the owner in one line "
-          "to continue in a new session that starts from that note. A worker on a single item finishes its item first.")
+          "state, open items and any decision that so far exists only in this chat, then start the successor yourself: "
+          "inside Herdr (HERDR_ENV=1) run `herdr-handoff <that note>` and stop once it confirms; do not stop and wait "
+          "for the owner to open a new session (Ram 2026-11-02). Outside Herdr, tell the owner in one line to continue "
+          "in a new session that starts from that note. A worker on a single item finishes its item first.")
     key = "".join(c for c in sid if c.isalnum() or c in "-_")[:80]
     if not key or not os.path.exists(NOTIFIER):
         return

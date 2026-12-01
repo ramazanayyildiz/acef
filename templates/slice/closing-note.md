@@ -14,3 +14,4 @@
 - Dedektör: <uygulanmaz | dedektör yolu (`.acef/detectors/<ad>.py` ya da `scripts/detectors/<ad>.py`) | yok — gerekçe> (yalnız inceleme dilimleri: "X neden yavaş / neden tekrarlıyor" bir dedektörle ya da gerekçeyle kapanır)
 - Ertelenen: <B-kimlikleri | yok> · Kapı: `<GATE … son satır>` (`<kanonik merge/postmerge kanıt bağlantısı>`)
 - Temizlik: `git worktree list` yalnız ana ağaç; geçici dizinler silindi; lane DB `<ad>` <bırakıldı/silindi>. Durum: KAPANDI.
+<!-- PM/EGM devrinde Kapı satırındaki kanıta ölçüt kimliğini, kaynak özetini, ürün adayını ve o adayın koşu sonucunu bağlayın. Kitin scripts dizininde python3 criterion-result.py --help ile doğrulayıcının kullanımını görün. Beklenen sonuç dosyası özetini kanonik koşu kaydından alın. Koşulmamış zorunlu ölçüt açık kalır. -->
