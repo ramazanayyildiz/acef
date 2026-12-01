@@ -21,6 +21,11 @@ ACEF'e yazalım ama orda bilgi olarak bulunsun"; "sen yap: kalıcı").
   `~/Library/Logs/acef-retro-weekly.log`. `acef-note due`'s `RETRO DUE` now asks whether the job is loaded, names
   the job by its full path (it is not on PATH) and gives the job's own one-off command. Nothing is installed by this
   change.
+- **`--all` survives one broken host (added by the watch, not an owner decision):** from 2026-11-26 to 2026-12-02
+  `hosts/b2press.json` named a config file that was gone, and `acef-retro --all` exited for every project. A
+  registration that cannot be read, a registered repo that is gone, or a detectors config that cannot be read now
+  skips that host's numbers with one line in section 1 (`<project>: <reason>: host numbers unknown`); the other hosts
+  count as before. An explicit `--repo`/`--config` that cannot be read is still an error.
 - **Method text, as information (not a rule):** FEEDBACK_LOOP "Weekly cycle" and WEEKLY_RETRO ("Who fills which
   rows") say the job prepares the draft every Monday, each coordinator fills only its own project's rows (the
   candidate names its project) and its project's sentence in section 1, and the owner still decides by number. No

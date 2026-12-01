@@ -11,7 +11,9 @@ entries, alerts opened / reopened / resolved / overdue / unowned, rules past the
 (first own commit to merge, git timestamps) against the expected time of its class, REVISE rounds, worktrees with no own
 commit. Writes retros/<YYYY>-W<ww>.md (--all) or retros/<YYYY>-W<ww>-<project>.md with five sections and an owner
 decision table; at most five proposals. Numbers from a fallback or a proxy say so; what was not measured says
-"unknown". An existing retro is never overwritten (owner answers live in it) unless --force.
+"unknown". A registered host whose registration, repo or detectors config cannot be read gets one line naming it and
+the reason ("host numbers unknown"); the other hosts still count. An existing retro is never overwritten (owner
+answers live in it) unless --force.
 --answer records the owner's decision by proposal number in the same file. An accept names its owner, a running
 coordinator's agent name (R-9, 2026-11-08: "1=accept@b2-coord-2335[:<note>]"), never a session description; the note
 cell then reads "owner: <name>", the form the rule file's Activation line and inactive_improvement use.
@@ -74,15 +76,29 @@ def projects_of(base: Path, args) -> list:
 
 
 def host_ctx(base: Path, project: str, args, now):
+    """The host's Ctx; None when no repo is registered; a one-line reason (str) when the registration, its repo or
+    its detectors config cannot be read, so --all skips that host's numbers and says why instead of exiting.
+    An explicit --repo/--config that cannot be read is still an error."""
     repo, config = args.repo, args.config
     if not repo:
         reg = base / "hosts" / f"{project}.json"
         if reg.exists():
-            data = json.loads(reg.read_text())
-            repo, config = data.get("repo", ""), data.get("config", "")
+            try:
+                data = json.loads(reg.read_text())
+                repo, config = data.get("repo", ""), data.get("config", "")
+            except (OSError, ValueError, AttributeError) as exc:
+                return f"hosts/{project}.json unreadable ({exc.__class__.__name__}): host numbers unknown"
+            if repo and not Path(repo).is_dir():
+                return f"registered repo {repo} is missing: host numbers unknown"
     if not repo or not Path(repo).is_dir():
         return None
-    cfg = detect.load_config(Path(repo), config)
+    try:
+        cfg = detect.load_config(Path(repo), config)
+    except (SystemExit, OSError) as exc:   # load_config exits on an unreadable config or slice-method.json
+        if args.repo:
+            raise
+        reason = str(exc).removeprefix("acef-detect: ")
+        return f"detectors config not read ({reason}): host numbers unknown"
     return detect.Ctx(Path(repo), cfg, "retro", {}, now, {}, {})
 
 
@@ -97,6 +113,9 @@ def collect_host(ctx, lo, hi, days):
            "notes": []}
     if ctx is None:
         out["notes"].append("no host repo registered (run acef-detect once, or pass --repo): host numbers unknown")
+        return out
+    if isinstance(ctx, str):   # a broken registration or config: this host's numbers are skipped, the reason shown
+        out["notes"].append(ctx)
         return out
     if not lib.is_git_repo(ctx):   # a registered folder that is not (or no longer) a repository: unknown, not a crash
         out["notes"].append(f"{ctx.repo} is not a git repository: host numbers unknown")
