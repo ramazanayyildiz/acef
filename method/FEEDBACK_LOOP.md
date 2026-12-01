@@ -145,7 +145,9 @@ Example host section (paths are the host's own):
    its project, and its project's sentence in section 1 (`method/WEEKLY_RETRO.md`). The owner still decides by number
    (`acef-retro --project <p> --answer 1=accept --answer "2=defer:<why>"`), recorded in the same file. `acef-note due`
    (run at session start next to the version check) prints `RETRO DUE` when no retro was prepared in the last seven
-   days (the job is not loaded or keeps failing) and `RULE REVIEW DUE` for rules past their review date. `acef-note digest --write` still works and pre-groups entries
+   days (the job is not loaded or keeps failing), `RETRO DRAFT <week>: unfilled rows for <project> (<rows>), …` while
+   that week's draft still has candidate rows with a `<coordinator>` placeholder and no owner decision, and
+   `RULE REVIEW DUE` for rules past their review date. `acef-note digest --write` still works and pre-groups entries
    by mode with repeat counts and cost sums; a retro's `Through:` date also marks entries as digested. Typical modes are wrong
    sizing, ceremony that does not fit the route, review rounds, test scope, infrastructure, and lost state. Each mode
    lists its occurrences with a source and a cost (hours, rounds, defects).

@@ -19,7 +19,9 @@ judgment on top; the owner decides by number. This page is for the coordinator. 
 The job prepares the draft every Monday; it writes no judgment. Each coordinator fills only its own project's rows:
 the proposals whose line says `Candidate from <project> …` for its project, and one sentence for its project in
 section 1, under the table, starting with the project name. Rows of other projects stay as they are. The owner still
-decides by number, row by row, whoever filled the row.
+decides by number, row by row, whoever filled the row. Until then `acef-note due` prints `RETRO DRAFT <week>: unfilled
+rows for <project> (<rows>), …` at every session start: a coordinator looks for its own project in that list. It
+counts candidate rows only; the section 1 sentence is not tracked.
 
 ## Section by section
 

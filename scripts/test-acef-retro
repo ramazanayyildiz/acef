@@ -172,6 +172,9 @@ try:
           all(all(k in line for k in ("evidence:", "layer:", "expected effect:", "measured by:"))
               for line in re.findall(r"(?m)^\d+\. Candidate.*$", text)), text)
     check("owner decision rows pending", len(re.findall(r"(?m)^\| \d \| pending \|", text)) == len(proposals), text)
+    check("due names the fresh draft's unfilled rows (RETRO DRAFT)",
+          re.search(rf"^RETRO DRAFT {label}-demo: unfilled rows for demo "
+                    rf"\({','.join(str(i) for i in range(1, len(proposals) + 1))}\) — ", due, re.M), due)
     check("worktree with no own commit reported", "wt-idle" in text, text)
     check("alerts and polls counted", re.search(r"\d+ opened / 1 resolved / 2 acked or deferred · 3 polls", text), text)
 
@@ -184,6 +187,9 @@ try:
     text = path.read_text()
     check("answers recorded by number", f"| 1 | accept | owner: coord-1 | {TODAY} |" in text and f"| 2 | reject | too costly | {TODAY} |" in text, text)
     check("status stays draft while answers are pending", "Status: draft" in text, text)
+    rc, due = tool(NOTE, "due")
+    check("RETRO DRAFT leaves out the rows the owner already decided",
+          re.search(rf"^RETRO DRAFT {label}-demo: unfilled rows for demo \(3[,)]", due, re.M), due)
     rc, out = tool(RETRO, "--project", "demo", "--answer", "9=accept@coord-1")
     check("answer to a missing proposal refused", rc != 0, out)
     rc, out = tool(RETRO, "--project", "demo", "--answer", "1=maybe")
@@ -196,6 +202,7 @@ try:
 
     rc, due = tool(NOTE, "due")
     check("no RETRO DUE right after a retro", "RETRO DUE" not in due, due)
+    check("no RETRO DRAFT once every row is decided", "RETRO DRAFT" not in due, due)
     check("retro window marks log entries as digested", "undigested entries since " + TODAY + ": 0" in due, due)
     rc, due = tool(NOTE, "due", now=NOW + dt.timedelta(days=8))
     check("RETRO DUE a week later", "RETRO DUE: last weekly retro prepared " + TODAY in due, due)

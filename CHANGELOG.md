@@ -30,6 +30,13 @@ ACEF'e yazalım ama orda bilgi olarak bulunsun"; "sen yap: kalıcı").
   rows") say the job prepares the draft every Monday, each coordinator fills only its own project's rows (the
   candidate names its project) and its project's sentence in section 1, and the owner still decides by number. No
   rule file, detector, alert or activation.
+- **`acef-note due` names unfilled rows (added by the watch, not an owner decision):** with a weekly job the retro is
+  always fresh, so `RETRO DUE` never fires and nobody is told to fill anything. `RETRO DRAFT <week>: unfilled rows for
+  b2press (4), mbt (5) — …` lists, for the newest week of each retro file kind (the `--all` file, each `--project`
+  file) prepared in the last seven days, the projects whose `N. Candidate from <project> …` rows still carry
+  `<coordinator>` and no owner decision. It reads only the
+  proposals section and the decisions table, so the 2026-11-28 section-4 shape does not matter; the section 1
+  sentence is not tracked (one shared comment). Checked against copies of the real W48/W49 drafts.
 
 ## v3.0.0-beta.15 — W47 owner decisions: machine detection poll, invariant inventory, R-3/R-4 review (2026-11-22)
 

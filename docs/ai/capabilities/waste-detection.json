@@ -55,6 +55,11 @@
   "evidence": [
     {
       "layer": "tests",
+      "ref": "scripts/test-acef-note",
+      "note": "2026-12-02 RETRO DRAFT: 44 checks passed (+8): this week's draft names unfilled candidate rows by project (multi-line rows, a decided row left out), only the newest week and only YYYY-Www files, a per-project retro gets its own line, a hand-run --project file of the current week does not hide the job's --all draft (fails on the first version, which took one newest week across all files), a filled or quiet week prints nothing, a draft older than seven days is left to RETRO DUE. scripts/test-acef-retro +3: RETRO DRAFT on the generator's own draft, decided rows left out, none once every row is decided. A read-only run on copies of the real 2026-W48/W49 drafts printed b2press (2,3,4), mbt (5) and b2press (4), mbt (5)."
+    },
+    {
+      "layer": "tests",
       "ref": "scripts/test-acef-detect",
       "note": "2026-10-27: 151 checks passed, including review r1 regressions (no bytecode in the host or under a pycache prefix, 8 parallel polls open each key once, deferral deadline from expiry, aged-out or vanished runs not counted as recovered, missing tree hash is unknown, loss logged once when an open alert crosses 30 min); each regression failed on the pre-fix code. Review r2: per-detector tests that aged-out evidence stays UNSEEN and only a positive observation clears (stuck_agent command rule, review_loop rounds and class, machine hog, forgotten_session slot and worktree, size_ratio); the parallel-poll test holds the lock behind an lsof barrier and asserts every exit code. Review r3: git ancestry exit 128 and missing start stamps or attempt logs stay UNSEEN; exit 1, an observed finish or a produced result clears. Review r4: read contract — failing-source injection into every detector (SOURCE_ERROR, nothing resolves), ps exit 1, failed worktree listing, rc missing/null/empty, corrupt alert-log line; 18 of these checks fail on cb550d3. Review r5: unreadable glob subtree, rc false/0.5, invalid activation date, unreadable or undecodable alert log (exit 4), leftover with a removed parent; 8 of these checks fail on 602e48f."
     },
