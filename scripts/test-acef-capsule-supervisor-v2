@@ -21,6 +21,10 @@ function quoteArg(value) {
 
 const command = [process.execPath, "-e", `require('node:fs').appendFileSync(${JSON.stringify(marker)}, 'x')`];
 const frozenCommandText = command.map(quoteArg).join(" ");
+// Automatic evidence reuse is an allow-list (scripts/lib/acef-evidence-reuse-contract.js): only a
+// `static-check` of the form `node --check <repo file>` is reusable, so the reuse half of this test uses one.
+const checkCommand = [process.execPath, "--check", "app/reuse-check.js"];
+const frozenCheckText = checkCommand.map(quoteArg).join(" ");
 
 function run(command, args, options = {}) {
   return cp.execFileSync(command, args, {
@@ -53,6 +57,7 @@ function workerScope(runActor, phase) {
     "worker-scope", "--repo", tmp, "--story", "Shared Story", "--phase", phase,
     "--worker-id", runActor, "--allow", "app/**", "--allow", "tests/**",
     "--allow-command", frozenCommandText,
+    "--allow-command", frozenCheckText,
     "--surface", "internal",
   ]);
 }
@@ -179,18 +184,21 @@ try {
   assert.equal(fs.existsSync(alternateMarker), false);
   assert.equal(fs.existsSync(path.join(tmp, "docs", "ai", "evidence", "run_two-alternate.json")), false);
 
+  fs.writeFileSync(path.join(tmp, "app", "reuse-check.js"), "module.exports = 1;\n");
+  run("git", ["add", "app/reuse-check.js"]);
+  run("git", ["commit", "-q", "-m", "reuse-check fixture"]);
   stateRun([
-    "evidence-run", "--repo", tmp, "--id", "run_two-green-1", "--kind", "runtime-test",
+    "evidence-run", "--repo", tmp, "--id", "run_two-green-1", "--kind", "static-check",
     "--actor", secondDispatch.action.actorInstanceId, "--story", "Shared Story",
-    "--satisfies", "shared-story-ac1", "--", ...command,
+    "--satisfies", "shared-story-ac1", "--", ...checkCommand,
   ]);
   const reusedOutput = stateRun([
-    "evidence-run", "--repo", tmp, "--id", "run_two-green-2", "--kind", "runtime-test",
+    "evidence-run", "--repo", tmp, "--id", "run_two-green-2", "--kind", "static-check",
     "--actor", secondDispatch.action.actorInstanceId, "--story", "Shared Story",
-    "--satisfies", "shared-story-ac2", "--", ...command,
+    "--satisfies", "shared-story-ac2", "--", ...checkCommand,
   ]);
   assert.match(reusedOutput, /REUSED evidence/);
-  assert.equal(fs.readFileSync(marker, "utf8"), "x");
+  assert.equal(fs.existsSync(marker), false); // the runtime-test command never ran in this test
   const alias = JSON.parse(fs.readFileSync(path.join(tmp, "docs", "ai", "evidence", "run_two-green-2.json"), "utf8"));
   assert.equal(alias.reusedFromEvidenceId, "run_two-green-1");
   assert.deepEqual(alias.satisfies.sort(), ["shared-story-ac1", "shared-story-ac2"]);
