@@ -16,6 +16,59 @@ proven, or installed.
 Update this file in the same PR whenever ACEF itself gains or changes a flow, gate, validator, hook, skill, installer behavior, workflow,
 or evidence contract. Do not use it to claim implementation status; link to the capability record for that.
 
+## Unreleased — `route.py` reads the host declaration by default; Laravel testing note (2026-12-02)
+
+Why: the 2026-12-02 retro review found two problems.
+- **Route check (fable2 row 5; CRM C485, C523, C577, C677):** 30 of 39 CRM gate scripts call `route.py check
+  --declared TAM` without `--config`. Without a config no host or stack risk path loads. All 14 such TAM receipts read
+  HAFIF or native; the 3 receipts with a config read TAM. The check could never return ROUTE_UP.
+- **Green tests over failed operations (astra2 row 1):** 102 CRM and B2Press log entries, 2,618 minutes, from 16 Nov
+  to 1 Dec.
+
+Ram approved both on 2026-12-02. The testing note is information only ("bilgi olarak"). The brief author (watch-1r)
+amended the `card` behaviour the same day.
+
+- **`route.py card` and `check` read `<repo>/slice-method.json` when `--config` is not given.** `<repo>` is the
+  `--repo` argument, default `.`.
+  - **`check`:** if the file is absent, it exits 2 with one line, before any verdict JSON or decision-log write.
+    `--profile` alone no longer runs a check.
+  - **`card`:** uses the file when it is there. Without it, `card` runs on the defaults exactly as before: no exit 2 and
+    no new stop at intake for a missing host file.
+  - An explicit `--config` still wins.
+  - **`--profile` (review r1, 2026-12-02):** the default lookup had moved a relative `--profile` from the working
+    directory to `<repo>`. When the file was missing there, `load_json` read it as `{}`, so the check passed silently.
+    - A relative `--profile` again resolves against the working directory, or against the directory of an explicit
+      `--config`, as before this change.
+    - In both commands, a named `--profile` that is not a file exits 2 with one line, before any verdict, route line or
+      log write. For `card` this is the one new stop.
+    - The fix is in a `profile_arg()` helper called by `cmd_check` and `cmd_card`; `routing_config()` and `load_json()`
+      are unchanged.
+  - `routing_config()` is unchanged, so `tour.py`, `review-r2.py` and `metrics.py` keep their own config handling.
+  - Tests: `scripts/test-acef-slice-route`.
+    - A migration declared HAFIF now returns ROUTE_UP with no `--config` or `--profile`. Before the change it read
+      `required: native`, verdict OK.
+    - The lookup follows `--repo`, not the working directory.
+    - For `check`, a missing file exits 2 with an empty stdout and nothing logged.
+    - `card` reads `./slice-method.json` or `<repo>/slice-method.json` (`native_max_files: 1` turns a 2-file card into
+      HAFIF), and runs and logs as before without one.
+    - Earlier exit-2 assertions now also match their stderr, so they cannot pass on the new config error.
+    - Review r1: with cwd ≠ repo, a relative `--profile` is read from the cwd. For `check`, the Laravel profile's schema
+      rule gives ROUTE_UP; for `card`, a profile with `native_max_files: 1` gives HAFIF. With an explicit `--config`, the
+      profile resolves against that file's directory. A missing named
+      `--profile` exits 2 in both commands, with nothing logged. On the pre-fix head `d17144c`, the first of these rows
+      fails (`required: native`, verdict OK).
+    - The test removes its temp folder on a failing run too (an `exit` handler); before, only a pass removed it.
+- **Hosts that update:** a host without `slice-method.json` at its root starts exiting 2 on `check` only.
+  - CRM gates call `~/CODE/acef/scripts/slice/route.py` directly, so they change when that checkout pulls main.
+  - Hosts with an installed copy (`scripts/route.py`) change on their next kit update.
+- **`stacks/laravel/TESTING.md`, information and not a rule.** It covers three practices:
+  - money and permission tests assert the refusal signal and the exact before/after rows;
+  - where a later repair can produce the same end state, the test asserts at the original operation;
+  - erasure and cleanup tests seed a recognizable value first.
+
+  It gives two PHP examples and cites unusualspace-crm-630, -635, -586 and b2press-666. No gate, detector, rule file or
+  alert.
+
 ## Unreleased — CI runs every test and has the history it needs (2026-12-02)
 
 Why: `validate` has been red on main since at least 53a8342 (central log acef-14). The checkout was shallow, so

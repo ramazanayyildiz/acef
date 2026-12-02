@@ -13,6 +13,10 @@ const py = (args, cwd) => cp.spawnSync("python3", [route, ...args], { cwd, encod
 const git = (cwd, ...args) => cp.execFileSync("git", args, { cwd, stdio: ["ignore", "pipe", "pipe"] });
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "acef-route-"));
+// a failing run must not leave the folder behind (PR #40 review r1): "exit" also fires after an uncaught assertion
+process.on("exit", () => fs.rmSync(tmp, { recursive: true, force: true }));
+// route.py reads <repo>/slice-method.json when --config is not given (default --repo .); a minimal host declaration
+fs.writeFileSync(path.join(tmp, "slice-method.json"), "{}\n");
 
 // card -> route line
 function card(rows) {
@@ -33,6 +37,7 @@ r = py(["card", card(base.map(([g, v]) => [g, g === "G6" ? "hayır" : v]))], tmp
 assert.match(r.stdout, /^Yol: HAFIF — /, "not reversible -> not native");
 r = py(["card", card(base.filter(([g]) => g !== "G4"))], tmp);
 assert.equal(r.status, 2, "a card with a missing fact is refused");
+assert.match(r.stderr, /missing rows: G4/);
 
 // diff check
 const repo = path.join(tmp, "repo");
@@ -65,6 +70,8 @@ branchWith("auth", ["app/Http/Controllers/Auth/LoginController.php"]);
 // generated evidence never counts for size; tests count as tests, not as risk
 branchWith("evidence", ["app/Services/Thing.php", ...Array.from({ length: 12 }, (_, i) => `docs/slices/evidence/S-1/log-${i}.txt`)]);
 branchWith("testsonly", ["tests/Feature/PaymentRefundTest.php", "tests/Feature/PersonErasureRaceTest.php"]);
+// written after the branches, so it is in no diff
+fs.writeFileSync(path.join(repo, "slice-method.json"), "{}\n");
 const logFile = path.join(tmp, "route-log.jsonl");
 const check = (head, declared) => py(["check", "--repo", repo, "--base", "main", "--head", head, "--declared", declared,
   "--profile", profile, "--log", logFile], repo);
@@ -101,7 +108,7 @@ assert.equal(withHost("pay").status, 0, "replace drops the stack's payment patte
 fs.writeFileSync(path.join(repo, "slice-method.json"), JSON.stringify({ routing: { ui_paths: ["(^|/)Services/"] } }));
 assert.equal(JSON.parse(withHost("pay").stdout).ui_candidate, "yes", "host ui_paths extend the stack's");
 assert.equal(JSON.parse(withHost("view").stdout).ui_candidate, "yes", "extend keeps the stack's ui_paths");
-fs.rmSync(path.join(repo, "slice-method.json"));
+fs.writeFileSync(path.join(repo, "slice-method.json"), "{}\n");   // back to the minimal host declaration
 // a failed log write is an operational error (2), never ROUTE_UP (1); the verdict is still printed
 const blocker = path.join(tmp, "blocker"); fs.writeFileSync(blocker, "x");
 const badLog = (head, declared) => py(["check", "--repo", repo, "--base", "main", "--head", head, "--declared", declared,
@@ -111,10 +118,99 @@ assert.match(r.stderr, /LOG_FAILED/);
 r = badLog("migration", "HAFIF"); assert.equal(r.status, 1, "ROUTE_UP still stops when the log fails");
 r = py(["card", card(base), "--log", path.join(blocker, "log.jsonl")], tmp); assert.equal(r.status, 2); assert.match(r.stdout, /^Yol: native/);
 r = py(["check", "--repo", repo, "--base", "main", "--declared", "BIG"], repo); assert.equal(r.status, 2);
+assert.match(r.stderr, /usage: route\.py check/);
 
 const lines = fs.readFileSync(logFile, "utf8").trim().split("\n").map((l) => JSON.parse(l));
 assert.equal(lines.length, 11, "every check is logged");
 assert.ok(lines.every((l) => l.at && l.verdict));
+
+// Default host config (2026-12-02; retro review fable2 row 5): without --config route.py reads <repo>/slice-method.json.
+// 30 of 39 CRM gates called "check --declared TAM" with no --config; no risk path loaded and every such receipt read
+// HAFIF or native. A missing declaration is now a usage/config error (exit 2), not a check that cannot fail.
+fs.mkdirSync(path.join(repo, "scripts"), { recursive: true });
+fs.copyFileSync(profile, path.join(repo, "scripts", "stack-profile.json"));
+fs.writeFileSync(path.join(repo, "slice-method.json"), JSON.stringify({ stack_profile: "scripts/stack-profile.json" }));
+// the CRM gate shape: cwd = host root, no --repo, no --config, no --profile
+r = py(["check", "--base", "main", "--head", "migration", "--declared", "HAFIF"], repo);
+assert.equal(r.status, 1, "the host declaration's stack profile loads the schema rule: " + r.stdout + r.stderr);
+assert.equal(JSON.parse(r.stdout).verdict, "ROUTE_UP");
+assert.deepEqual(Object.keys(JSON.parse(r.stdout).evidence), ["schema"]);
+r = py(["check", "--base", "main", "--head", "pay", "--declared", "TAM"], repo);
+assert.equal(r.status, 0, r.stderr);
+assert.equal(JSON.parse(r.stdout).required, "TAM", "a TAM receipt for a money diff reads TAM, not HAFIF or native");
+// cwd elsewhere with --repo <host root>: the lookup follows --repo, not the working directory
+const elsewhere = path.join(tmp, "elsewhere");
+fs.mkdirSync(elsewhere);
+r = py(["check", "--repo", repo, "--base", "main", "--head", "auth", "--declared", "HAFIF"], elsewhere);
+assert.equal(r.status, 1, r.stdout + r.stderr);
+assert.deepEqual(Object.keys(JSON.parse(r.stdout).evidence), ["permissions"]);
+// an explicit --config wins over <repo>/slice-method.json (this empty one loads no risk path)
+r = py(["check", "--base", "main", "--head", "migration", "--declared", "HAFIF", "--config", path.join(tmp, "slice-method.json")], repo);
+assert.equal(r.status, 0, "--config replaces the default lookup: " + r.stderr);
+// no slice-method.json and no --config: exit 2 with one line, before any verdict or log line
+fs.rmSync(path.join(repo, "slice-method.json"));
+const noCfgLog = path.join(tmp, "no-config.jsonl");
+r = py(["check", "--base", "main", "--head", "migration", "--declared", "HAFIF", "--log", noCfgLog], repo);
+assert.equal(r.status, 2, "a missing host declaration is a config error: " + r.stdout + r.stderr);
+assert.equal(r.stdout, "", "no verdict without a host declaration");
+assert.match(r.stderr, /^route\.py: no slice-method\.json in /);
+assert.equal(r.stderr.trim().split("\n").length, 1, "one line");
+assert.ok(!fs.existsSync(noCfgLog), "nothing logged");
+r = py(["check", "--repo", repo, "--base", "main", "--head", "migration", "--declared", "HAFIF", "--profile", profile], elsewhere);
+assert.equal(r.status, 2, "--profile alone is not a host declaration");
+assert.match(r.stderr, /no slice-method\.json in /);
+// card (brief amendment 2026-12-02): the same lookup (cwd by default, or --repo) when the file is there; without it the
+// card runs on the defaults as before — no new stop at intake. native_max_files 1 shows which config was read.
+const bare = path.join(tmp, "bare");
+fs.mkdirSync(bare);
+const strict = path.join(tmp, "strict");
+fs.mkdirSync(strict);
+fs.writeFileSync(path.join(strict, "slice-method.json"), JSON.stringify({ routing: { native_max_files: 1 } }));
+r = py(["card", card(base), "--log", noCfgLog], bare);
+assert.equal(r.status, 0, "card without a host declaration runs as before: " + r.stderr);
+assert.match(r.stdout, /^Yol: native — .*2 file/, "defaults: 2 files are native");
+assert.ok(fs.existsSync(noCfgLog), "and is logged as before");
+r = py(["card", card(base)], strict);
+assert.equal(r.status, 0, r.stderr);
+assert.match(r.stdout, /^Yol: HAFIF — /, "card reads ./slice-method.json (native_max_files 1)");
+r = py(["card", card(base), "--repo", strict], bare);
+assert.match(r.stdout, /^Yol: HAFIF — /, "card --repo reads <repo>/slice-method.json");
+r = py(["card", card(base), "--repo", strict, "--config", path.join(tmp, "slice-method.json")], bare);
+assert.match(r.stdout, /^Yol: native — /, "an explicit --config wins for card too");
+fs.writeFileSync(path.join(repo, "slice-method.json"), "{}\n");   // back to the minimal host declaration
+
+// --profile (PR #40 review r1): a relative --profile resolves against the cwd as before the default lookup, not against
+// the <repo> whose slice-method.json was found (that read {} silently: required native, verdict OK). With an explicit
+// --config it resolves against that file's directory, as before. A named --profile that is not a file exits 2.
+const relCwd = path.join(tmp, "rel-cwd");
+fs.mkdirSync(path.join(relCwd, "rel"), { recursive: true });
+fs.copyFileSync(profile, path.join(relCwd, "rel", "profile.json"));
+fs.writeFileSync(path.join(relCwd, "rel", "strict.json"), JSON.stringify({ routing: { native_max_files: 1 } }));
+r = py(["check", "--repo", repo, "--base", "main", "--head", "migration", "--declared", "HAFIF", "--profile", "rel/profile.json"], relCwd);
+assert.equal(r.status, 1, "a relative --profile resolves against the cwd, not --repo: " + r.stdout + r.stderr);
+assert.deepEqual(Object.keys(JSON.parse(r.stdout).evidence), ["schema"]);
+r = py(["card", card(base), "--repo", repo, "--profile", "rel/strict.json"], relCwd);
+assert.equal(r.status, 0, r.stderr);
+assert.match(r.stdout, /^Yol: HAFIF — /, "card reads a relative --profile from the cwd (native_max_files 1)");
+const cfgDir = path.join(tmp, "cfg-dir");
+fs.mkdirSync(cfgDir);
+fs.writeFileSync(path.join(cfgDir, "slice-method.json"), "{}\n");
+fs.copyFileSync(profile, path.join(cfgDir, "profile.json"));
+r = py(["check", "--repo", repo, "--base", "main", "--head", "migration", "--declared", "HAFIF",
+  "--config", path.join(cfgDir, "slice-method.json"), "--profile", "profile.json"], relCwd);
+assert.equal(r.status, 1, "with an explicit --config a relative --profile resolves against its directory: " + r.stdout + r.stderr);
+const missLog = path.join(tmp, "missing-profile.jsonl");
+r = py(["check", "--repo", repo, "--base", "main", "--head", "migration", "--declared", "HAFIF",
+  "--profile", "rel/nope.json", "--log", missLog], relCwd);
+assert.equal(r.status, 2, "a named --profile that is not a file is a config error: " + r.stdout + r.stderr);
+assert.equal(r.stdout, "", "no verdict without the named profile");
+assert.match(r.stderr, /^route\.py: --profile rel\/nope\.json is not a file /);
+assert.equal(r.stderr.trim().split("\n").length, 1, "one line");
+r = py(["card", card(base), "--repo", repo, "--profile", "rel/nope.json", "--log", missLog], relCwd);
+assert.equal(r.status, 2, "card refuses a missing named --profile too: " + r.stdout + r.stderr);
+assert.equal(r.stdout, "", "before the route line");
+assert.match(r.stderr, /^route\.py: --profile rel\/nope\.json is not a file /);
+assert.ok(!fs.existsSync(missLog), "nothing logged");
 
 // R-4: claim before dispatch — a branch or worktree carrying the work id stops the card with CLAIMED (exit 1)
 r = py(["card", card(base), "--work-id", "SL-7", "--repo", repo], tmp);
@@ -172,5 +268,4 @@ r = py(["card", shippedFile], tmp);
 assert.equal(r.status, 2, "the template's own placeholder flag is not filled");
 assert.match(r.stderr, /not filled/);
 
-fs.rmSync(tmp, { recursive: true, force: true });
 console.log("test-acef-slice-route: OK");

@@ -12,6 +12,7 @@ stack-neutral: stack commands appear as `{{test_command}}`, `{{static_analysis}}
 | `migrate-roundtrip.sh` | `{{migrate_roundtrip}}` (checklist C9): `migrate`, then `migrate:rollback --step=<n>` for only what that run applied; `--database=`/`--path=`/`--force` pass through; n = 0 exits 3. Order: migrate the lane DB from the BASE worktree first, then run the check from the slice tree (migrating from the slice tree first applies the slice's migrations and the check exits 3) | `scripts/migrate-roundtrip.sh` |
 | `standards/` | Laravel rules for the core standards engine, baseline example, per-slice notes README | `scripts/standards/` |
 | `checklist-commands.md` | Laravel commands for review checklist B–D and the dev-report self-check | read by reviewers |
+| `TESTING.md` | practice note (information, not a rule): money/permission refusal, later-repair and erasure tests that fail when the operation fails | read by developers and reviewers |
 | `templates/module-CLAUDE.md` | filled-in module rules (Livewire, `DB::`, `route.permission`) | `app/Modules/<Module>/CLAUDE.md` |
 | `examples/` | `slice-method.example.json` (Laravel gate), `module-boundaries.json` (frozen graph) | `slice-method.json` |
 | `metrics-demo.sh`, `metrics-paths.json` | regenerate `archive/slice-lane/metrics-2026-10-19.md` from pinned source projects | — |
