@@ -13,6 +13,8 @@ const py = (args, cwd) => cp.spawnSync("python3", [route, ...args], { cwd, encod
 const git = (cwd, ...args) => cp.execFileSync("git", args, { cwd, stdio: ["ignore", "pipe", "pipe"] });
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "acef-route-"));
+// a failing run must not leave the folder behind (PR #40 review r1): "exit" also fires after an uncaught assertion
+process.on("exit", () => fs.rmSync(tmp, { recursive: true, force: true }));
 // route.py reads <repo>/slice-method.json when --config is not given (default --repo .); a minimal host declaration
 fs.writeFileSync(path.join(tmp, "slice-method.json"), "{}\n");
 
@@ -177,6 +179,39 @@ r = py(["card", card(base), "--repo", strict, "--config", path.join(tmp, "slice-
 assert.match(r.stdout, /^Yol: native — /, "an explicit --config wins for card too");
 fs.writeFileSync(path.join(repo, "slice-method.json"), "{}\n");   // back to the minimal host declaration
 
+// --profile (PR #40 review r1): a relative --profile resolves against the cwd as before the default lookup, not against
+// the <repo> whose slice-method.json was found (that read {} silently: required native, verdict OK). With an explicit
+// --config it resolves against that file's directory, as before. A named --profile that is not a file exits 2.
+const relCwd = path.join(tmp, "rel-cwd");
+fs.mkdirSync(path.join(relCwd, "rel"), { recursive: true });
+fs.copyFileSync(profile, path.join(relCwd, "rel", "profile.json"));
+fs.writeFileSync(path.join(relCwd, "rel", "strict.json"), JSON.stringify({ routing: { native_max_files: 1 } }));
+r = py(["check", "--repo", repo, "--base", "main", "--head", "migration", "--declared", "HAFIF", "--profile", "rel/profile.json"], relCwd);
+assert.equal(r.status, 1, "a relative --profile resolves against the cwd, not --repo: " + r.stdout + r.stderr);
+assert.deepEqual(Object.keys(JSON.parse(r.stdout).evidence), ["schema"]);
+r = py(["card", card(base), "--repo", repo, "--profile", "rel/strict.json"], relCwd);
+assert.equal(r.status, 0, r.stderr);
+assert.match(r.stdout, /^Yol: HAFIF — /, "card reads a relative --profile from the cwd (native_max_files 1)");
+const cfgDir = path.join(tmp, "cfg-dir");
+fs.mkdirSync(cfgDir);
+fs.writeFileSync(path.join(cfgDir, "slice-method.json"), "{}\n");
+fs.copyFileSync(profile, path.join(cfgDir, "profile.json"));
+r = py(["check", "--repo", repo, "--base", "main", "--head", "migration", "--declared", "HAFIF",
+  "--config", path.join(cfgDir, "slice-method.json"), "--profile", "profile.json"], relCwd);
+assert.equal(r.status, 1, "with an explicit --config a relative --profile resolves against its directory: " + r.stdout + r.stderr);
+const missLog = path.join(tmp, "missing-profile.jsonl");
+r = py(["check", "--repo", repo, "--base", "main", "--head", "migration", "--declared", "HAFIF",
+  "--profile", "rel/nope.json", "--log", missLog], relCwd);
+assert.equal(r.status, 2, "a named --profile that is not a file is a config error: " + r.stdout + r.stderr);
+assert.equal(r.stdout, "", "no verdict without the named profile");
+assert.match(r.stderr, /^route\.py: --profile rel\/nope\.json is not a file /);
+assert.equal(r.stderr.trim().split("\n").length, 1, "one line");
+r = py(["card", card(base), "--repo", repo, "--profile", "rel/nope.json", "--log", missLog], relCwd);
+assert.equal(r.status, 2, "card refuses a missing named --profile too: " + r.stdout + r.stderr);
+assert.equal(r.stdout, "", "before the route line");
+assert.match(r.stderr, /^route\.py: --profile rel\/nope\.json is not a file /);
+assert.ok(!fs.existsSync(missLog), "nothing logged");
+
 // R-4: claim before dispatch — a branch or worktree carrying the work id stops the card with CLAIMED (exit 1)
 r = py(["card", card(base), "--work-id", "SL-7", "--repo", repo], tmp);
 assert.equal(r.status, 0, "no branch or worktree carries SL-7: " + r.stderr);
@@ -233,5 +268,4 @@ r = py(["card", shippedFile], tmp);
 assert.equal(r.status, 2, "the template's own placeholder flag is not filled");
 assert.match(r.stderr, /not filled/);
 
-fs.rmSync(tmp, { recursive: true, force: true });
 console.log("test-acef-slice-route: OK");

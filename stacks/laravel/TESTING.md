@@ -3,7 +3,7 @@
 This is a practice note, not a rule (Ram, 2026-12-02: "bilgi olarak"). No gate, detector, checklist item or alert
 checks it.
 
-**Why:** from 16 Nov to 2 Dec 2026 the CRM and B2Press logs record 102 entries, about 2,600 minutes, where a test stayed
+**Why:** from 16 Nov to 1 Dec 2026 the CRM and B2Press logs record 102 entries, 2,618 minutes, where a test stayed
 green although the operation it covered had failed (retro review 2026-12-02, astra2 row 1). Three causes recur. Each
 has a cheap counter that replaces an assertion the developer already writes.
 
