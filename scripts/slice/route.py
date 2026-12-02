@@ -23,7 +23,7 @@ Host declaration (2026-12-02, retro review fable2 row 5): without --config both 
 or stack risk path loads, so "check" could never return ROUTE_UP (30 of one host's 39 gate scripts ran that way);
 --profile alone is not a host declaration. "card" uses the file when it is there and otherwise runs as before (no new
 stop at intake). A relative --profile still resolves against the working directory (or an explicit --config's
-directory), not <repo>; a named --profile that is not a file exits 2 in both commands (PR #40 review r1), the one new
+directory), not <repo>; a named --profile or --config that is not a file exits 2 in both commands (PR #40 review r1), the one new
 stop for "card".
 
 Routing table: any risk fact (money, permissions, personal data, schema/lock) -> TAM; no risk fact, reversible,
@@ -324,6 +324,9 @@ def host_config(args, required):
     """--config, else <repo>/slice-method.json. Absent: exit 2 when required ("check": without risk paths it cannot
     fail), else None ("card" runs on the defaults as before)."""
     if args.get("config"):
+        if not os.path.isfile(args["config"]):
+            die(f"--config {args['config']} is not a file: no host or stack risk path would load, so the route cannot be "
+                "checked")
         return args["config"]
     repo = args.get("repo", ".")
     path = os.path.join(repo, "slice-method.json")

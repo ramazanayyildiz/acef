@@ -69,6 +69,19 @@ amended the `card` behaviour the same day.
   It gives two PHP examples and cites unusualspace-crm-630, -635, -586 and b2press-666. No gate, detector, rule file or
   alert.
 
+## Unreleased — CI: later steps run after a red step; `route.py` refuses a missing `--config` (2026-12-02)
+
+Why: review follow-ups to PRs #40 and #41 (P3 items). On runs 46775915968 and 46762809668 a failed Node step left the
+Installer and closeout steps `skipped`; `--config` naming a missing file loaded `{}` so no risk path loaded and `check`
+passed silently. Ram, via watch-1r, 2026-12-02 ("aç ve merge test edilince").
+- `validate.yml`: the steps after the first test step carry `if: ${{ !cancelled() }}`, so each runs after an earlier red
+  one; the job still ends red when any step failed. The shebang test is `^#!.*[/ ](ba)?sh([[:space:]]|$)` (it matched
+  `zsh`/`fish`/`--harmony-shadow-realm`).
+- `test-acef-execution-assurance-experiment`: the finalization fixture pins a fake client by absolute path instead of
+  the real `codex`, so CI no longer skips the whole test; the codex skip is removed (only `context-mode` remains).
+- `route.py`: an explicit `--config` that is not a file exits 2 with one line in `check` and `card`, before any verdict,
+  route line or log write. `test-acef-slice-route` covers both commands and an existing `--config`.
+
 ## Unreleased — CI runs every test and has the history it needs (2026-12-02)
 
 Why: `validate` has been red on main since at least 53a8342 (central log acef-14). The checkout was shallow, so
@@ -77,7 +90,7 @@ library as released at v3.0.0-beta.8). Each step also stopped at the first faili
 the three bash tests (`test-acef-detect-all`, `-note`, `-retro-weekly`) were fed to `node`. Ram: "düzeltilsin" (2026-12-02).
 - `actions/checkout` uses `fetch-depth: 0`; the test is unchanged and still reads the real released file.
 - Each test loop runs every test, lists the failing names at the end and exits 1 if any failed; the Node loop runs a
-  test with `bash` when its shebang is `sh`/`bash`. Step names and order are unchanged.
+  test with `bash` when its shebang is `sh`/`bash`. Step order is unchanged; the Node step is now named "Run full test suite (all scripts/test-acef-*, Node and bash)" (it was "Run full test suite (all scripts/test-acef-*)").
 - `test-acef-context-actor-prompt-batch` (needs `context-mode`) and `test-acef-execution-assurance-experiment` (needs
   `codex`) print `SKIP <test>: <tool> not installed` and are skipped only when that tool is absent; where it is
   present they run as before. Ram, via the coordinator, 2026-12-02.

@@ -30,14 +30,14 @@ jobs:
           test "$n" -gt 0
           if [ "${#failed[@]}" -gt 0 ]; then echo "::error::${#failed[@]} failed:"; printf '  %s\n' "${failed[@]}"; exit 1; fi
       - name: Run full test suite (all scripts/test-acef-*, Node and bash)
+        if: ${{ !cancelled() }}
         run: |
           failed=()
           for f in scripts/test-acef-*; do
             head -1 "$f" | grep -q python && continue   # Python tests run in the step above
-            # These two need a CLI the runner does not have. Skip only when it is absent, and say so in the log.
+            # This one needs a CLI the runner does not have. Skip only when it is absent, and say so in the log.
             case "$f" in
               scripts/test-acef-context-actor-prompt-batch) need=context-mode ;;
-              scripts/test-acef-execution-assurance-experiment) need=codex ;;
               *) need= ;;
             esac
             if [ -n "$need" ] && ! command -v "$need" >/dev/null 2>&1; then
@@ -45,10 +45,11 @@ jobs:
               continue
             fi
             echo "== $f =="
-            if head -1 "$f" | grep -qE '^#!.*(ba)?sh'; then bash "$f" || failed+=("$f"); else node "$f" || failed+=("$f"); fi
+            if head -1 "$f" | grep -qE '^#!.*[/ ](ba)?sh([[:space:]]|$)'; then bash "$f" || failed+=("$f"); else node "$f" || failed+=("$f"); fi
           done
           if [ "${#failed[@]}" -gt 0 ]; then echo "::error::${#failed[@]} failed:"; printf '  %s\n' "${failed[@]}"; exit 1; fi
       - name: Installer tests (scripts/test-install-acef-*)
+        if: ${{ !cancelled() }}
         run: |
           n=0; failed=()
           for f in scripts/test-install-acef-*; do
@@ -59,4 +60,5 @@ jobs:
           test "$n" -gt 0
           if [ "${#failed[@]}" -gt 0 ]; then echo "::error::${#failed[@]} failed:"; printf '  %s\n' "${failed[@]}"; exit 1; fi
       - name: closeout verify — integration check (cli delivery fixture)
+        if: ${{ !cancelled() }}
         run: node tests/fixtures/closeout-delivery/run.js

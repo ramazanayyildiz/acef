@@ -2490,6 +2490,12 @@ try {
   }, null, 2)}\n`);
   const finalizeManifest = JSON.parse(JSON.stringify(manifest));
   finalizeManifest.taskCatalog["noise-fix"] = { sourceManifest: "./mini-source.json", selector: "mini" };
+  // The finalization fixture only needs a pinned client that reports the manifest's version, so it pins a fake one by
+  // absolute path instead of the real `codex` (CI runners have none). Pinning, hashing and drift checks run unchanged.
+  const finalizeFakeClient = path.join(tmp, "fake-codex-pinned");
+  fs.writeFileSync(finalizeFakeClient, `#!/bin/sh\necho '${finalizeManifest.pilotRuntime.clientVersion}'\n`);
+  fs.chmodSync(finalizeFakeClient, 0o755);
+  finalizeManifest.pilotRuntime.client = finalizeFakeClient;
   fs.writeFileSync(finalizeManifestPath, `${JSON.stringify(finalizeManifest, null, 2)}\n`);
   const finalizeResolved = resolveCatalogTask(finalizeManifest, finalizeManifestPath, "noise-fix");
   const finalizeWorkspace = path.join(tmp, "finalize-workspace");
