@@ -34,6 +34,16 @@ jobs:
           failed=()
           for f in scripts/test-acef-*; do
             head -1 "$f" | grep -q python && continue   # Python tests run in the step above
+            # These two need a CLI the runner does not have. Skip only when it is absent, and say so in the log.
+            case "$f" in
+              scripts/test-acef-context-actor-prompt-batch) need=context-mode ;;
+              scripts/test-acef-execution-assurance-experiment) need=codex ;;
+              *) need= ;;
+            esac
+            if [ -n "$need" ] && ! command -v "$need" >/dev/null 2>&1; then
+              echo "SKIP ${f#scripts/}: $need not installed"
+              continue
+            fi
             echo "== $f =="
             if head -1 "$f" | grep -qE '^#!.*(ba)?sh'; then bash "$f" || failed+=("$f"); else node "$f" || failed+=("$f"); fi
           done

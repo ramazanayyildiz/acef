@@ -25,6 +25,13 @@ the three bash tests (`test-acef-detect-all`, `-note`, `-retro-weekly`) were fed
 - `actions/checkout` uses `fetch-depth: 0`; the test is unchanged and still reads the real released file.
 - Each test loop runs every test, lists the failing names at the end and exits 1 if any failed; the Node loop runs a
   test with `bash` when its shebang is `sh`/`bash`. Step names and order are unchanged.
+- `test-acef-context-actor-prompt-batch` (needs `context-mode`) and `test-acef-execution-assurance-experiment` (needs
+  `codex`) print `SKIP <test>: <tool> not installed` and are skipped only when that tool is absent; where it is
+  present they run as before. Ram, via the coordinator, 2026-12-02.
+- `test-acef-capsule-supervisor-v2` failed on every run: it expected automatic reuse of a `runtime-test` command, but
+  the reuse contract (`scripts/lib/acef-evidence-reuse-contract.js`) is deliberately an allow-list of
+  `static-check` runs of `node --check <repo file>`. The reuse half of the test now uses such a check; the
+  isolation assertions are unchanged.
 
 ## Unreleased — Weekly retro job; each coordinator fills its own rows (2026-12-02)
 
