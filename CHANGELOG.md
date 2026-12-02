@@ -69,6 +69,23 @@ amended the `card` behaviour the same day.
   It gives two PHP examples and cites unusualspace-crm-630, -635, -586 and b2press-666. No gate, detector, rule file or
   alert.
 
+## Unreleased — CI runs every test and has the history it needs (2026-12-02)
+
+Why: `validate` has been red on main since at least 53a8342 (central log acef-14). The checkout was shallow, so
+`scripts/test-acef-active-run-continuity` could not `git show 7963a28:scripts/lib/acef-model-routing.js` (the routing
+library as released at v3.0.0-beta.8). Each step also stopped at the first failing test, so later tests never ran, and
+the three bash tests (`test-acef-detect-all`, `-note`, `-retro-weekly`) were fed to `node`. Ram: "düzeltilsin" (2026-12-02).
+- `actions/checkout` uses `fetch-depth: 0`; the test is unchanged and still reads the real released file.
+- Each test loop runs every test, lists the failing names at the end and exits 1 if any failed; the Node loop runs a
+  test with `bash` when its shebang is `sh`/`bash`. Step names and order are unchanged.
+- `test-acef-context-actor-prompt-batch` (needs `context-mode`) and `test-acef-execution-assurance-experiment` (needs
+  `codex`) print `SKIP <test>: <tool> not installed` and are skipped only when that tool is absent; where it is
+  present they run as before. Ram, via the coordinator, 2026-12-02.
+- `test-acef-capsule-supervisor-v2` failed on every run: it expected automatic reuse of a `runtime-test` command, but
+  the reuse contract (`scripts/lib/acef-evidence-reuse-contract.js`) is deliberately an allow-list of
+  `static-check` runs of `node --check <repo file>`. The reuse half of the test now uses such a check; the
+  isolation assertions are unchanged.
+
 ## Unreleased — Weekly retro job; each coordinator fills its own rows (2026-12-02)
 
 Why: no weekly retro was run from 2026-11-21 to 2026-12-02 (central log acef-10). Every coordinator saw `RETRO DUE`

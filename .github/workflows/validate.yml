@@ -9,34 +9,54 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Full history: scripts/test-acef-active-run-continuity reads the routing library as released at
+          # 7963a28 (v3.0.0-beta.8) with `git show`; a shallow checkout does not have that commit.
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
+      # Every loop below runs ALL its tests, prints the failing names at the end and exits 1 if any failed,
+      # so one red test no longer hides the ones after it. A test runs with the interpreter its shebang names.
       - name: Python tests (scripts/test-acef-* with a python3 shebang)
         run: |
-          n=0
+          n=0; failed=()
           for f in scripts/test-acef-*; do
             head -1 "$f" | grep -q python || continue
             echo "== $f =="
-            python3 -I "$f"
             n=$((n+1))
+            python3 -I "$f" || failed+=("$f")
           done
           test "$n" -gt 0
-      - name: Run full test suite (all scripts/test-acef-*, Node)
+          if [ "${#failed[@]}" -gt 0 ]; then echo "::error::${#failed[@]} failed:"; printf '  %s\n' "${failed[@]}"; exit 1; fi
+      - name: Run full test suite (all scripts/test-acef-*, Node and bash)
         run: |
+          failed=()
           for f in scripts/test-acef-*; do
             head -1 "$f" | grep -q python && continue   # Python tests run in the step above
+            # These two need a CLI the runner does not have. Skip only when it is absent, and say so in the log.
+            case "$f" in
+              scripts/test-acef-context-actor-prompt-batch) need=context-mode ;;
+              scripts/test-acef-execution-assurance-experiment) need=codex ;;
+              *) need= ;;
+            esac
+            if [ -n "$need" ] && ! command -v "$need" >/dev/null 2>&1; then
+              echo "SKIP ${f#scripts/}: $need not installed"
+              continue
+            fi
             echo "== $f =="
-            node "$f"
+            if head -1 "$f" | grep -qE '^#!.*(ba)?sh'; then bash "$f" || failed+=("$f"); else node "$f" || failed+=("$f"); fi
           done
+          if [ "${#failed[@]}" -gt 0 ]; then echo "::error::${#failed[@]} failed:"; printf '  %s\n' "${failed[@]}"; exit 1; fi
       - name: Installer tests (scripts/test-install-acef-*)
         run: |
-          n=0
+          n=0; failed=()
           for f in scripts/test-install-acef-*; do
             echo "== $f =="
-            node "$f"
             n=$((n+1))
+            node "$f" || failed+=("$f")
           done
           test "$n" -gt 0
+          if [ "${#failed[@]}" -gt 0 ]; then echo "::error::${#failed[@]} failed:"; printf '  %s\n' "${failed[@]}"; exit 1; fi
       - name: closeout verify — integration check (cli delivery fixture)
         run: node tests/fixtures/closeout-delivery/run.js
