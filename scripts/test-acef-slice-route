@@ -212,6 +212,27 @@ assert.equal(r.stdout, "", "before the route line");
 assert.match(r.stderr, /^route\.py: --profile rel\/nope\.json is not a file /);
 assert.ok(!fs.existsSync(missLog), "nothing logged");
 
+// --config (PR #40 review r2): a named --config that is not a file exits 2 in both commands, before any verdict, route
+// line or log write; an existing --config behaves as before.
+const missCfgLog = path.join(tmp, "missing-config.jsonl");
+const missCfg = path.join(tmp, "no-such-slice-method.json");
+r = py(["check", "--repo", repo, "--base", "main", "--head", "migration", "--declared", "HAFIF",
+  "--config", missCfg, "--log", missCfgLog], relCwd);
+assert.equal(r.status, 2, "check refuses a missing named --config: " + r.stdout + r.stderr);
+assert.equal(r.stdout, "", "no verdict without the named config");
+assert.match(r.stderr, /^route\.py: --config .*no-such-slice-method\.json is not a file[: ]/);
+assert.equal(r.stderr.trim().split("\n").length, 1, "one line");
+r = py(["card", card(base), "--repo", repo, "--config", missCfg, "--log", missCfgLog], relCwd);
+assert.equal(r.status, 2, "card refuses a missing named --config too: " + r.stdout + r.stderr);
+assert.equal(r.stdout, "", "before the route line");
+assert.match(r.stderr, /^route\.py: --config .*no-such-slice-method\.json is not a file[: ]/);
+assert.ok(!fs.existsSync(missCfgLog), "nothing logged");
+r = py(["check", "--repo", repo, "--base", "main", "--head", "migration", "--declared", "HAFIF",
+  "--config", path.join(cfgDir, "slice-method.json"), "--profile", "profile.json"], relCwd);
+assert.equal(r.status, 1, "an existing --config behaves as before: " + r.stdout + r.stderr);
+r = py(["card", card(base), "--repo", repo, "--config", path.join(cfgDir, "slice-method.json")], relCwd);
+assert.equal(r.status, 0, "card with an existing --config runs: " + r.stderr);
+
 // R-4: claim before dispatch — a branch or worktree carrying the work id stops the card with CLAIMED (exit 1)
 r = py(["card", card(base), "--work-id", "SL-7", "--repo", repo], tmp);
 assert.equal(r.status, 0, "no branch or worktree carries SL-7: " + r.stderr);
