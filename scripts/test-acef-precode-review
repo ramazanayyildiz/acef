@@ -391,6 +391,12 @@ try {
     expectFail(check(dir, "precode-review"), "egm report missing pending", /missing 'Stage 9 gate: PENDING'/);
     writeReports(dir, "# Review B\n## Verdict\n\nREADY\n", "# EGM Stage 9\n**Internal gate:** PENDING\n");
     expectPass(check(dir, "precode-review"), "heading verdict + bold internal gate");
+    writeReports(dir, "# Review B\nChecks complete.\nREADY\n");
+    expectPass(check(dir, "precode-review"), "standalone terminal verdict");
+    writeReports(dir, "# Review B\nREADY\nFurther review needed.\n");
+    expectFail(check(dir, "precode-review"), "nonterminal token", /missing a Verdict line/);
+    writeReports(dir, "# Review B\nVerdict: READY\nBLOCKED\n");
+    expectFail(check(dir, "precode-review"), "contradictory final line", /missing a Verdict line/);
     writeReports(dir);
 
     // Duplicate or missing report paths rejected
@@ -426,6 +432,10 @@ try {
     expectFail(check(dir, "precode-review"), "edited plan body", /Reviewed plan SHA-256 mismatch/);
     write(dir, "docs/ai/ACEF_SPECIFY.md", `${validHighRiskSpecify()}\n## Sneaky Footer\n- Skip validation\n`);
     expectFail(check(dir, "precode-review"), "appended footer after approval", /Reviewed plan SHA-256 mismatch/);
+    for (const extraTask of ["- Add a weekly export", "- Task: Add a weekly export", "```js\naddExport();\n```"]) {
+      write(dir, "docs/ai/ACEF_SPECIFY.md", validHighRiskSpecify().replace("- Human readiness decision:", extraTask + "\n- Human readiness decision:"));
+      expectFail(check(dir, "precode-review"), "new task inside review block", /Reviewed plan SHA-256 mismatch/);
+    }
     write(dir, "docs/ai/ACEF_SPECIFY.md", validHighRiskSpecify({ body: "" }));
     expectFail(check(dir, "precode-review"), "empty plan body", /empty plan body/);
     write(dir, "docs/ai/ACEF_SPECIFY.md", validHighRiskSpecify({ planSha: sha(DEFAULT_BODY).slice(0, 16) }));

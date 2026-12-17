@@ -692,7 +692,7 @@ function parsePrecodeReviewMarkdown(text) {
 
     const headerMatch = trimmed.match(/^(?:[-*+]\s+)?(?:[*_`]{1,3})?pre-code\s+review(?:[*_`]{1,3})?\s*:\s*(.*)$/i);
     if (headerMatch) {
-      current = { rawStatus: stripMarkdownToken(headerMatch[1]), fields: {}, startIndex: index, endIndex: index };
+      current = { rawStatus: stripMarkdownToken(headerMatch[1]), fields: {}, recordLines: [index] };
       latest = current;
       continue;
     }
@@ -707,7 +707,6 @@ function parsePrecodeReviewMarkdown(text) {
 
     const isBullet = /^\s*[-*+]\s+/.test(rawLine) || /^\s{2,}\S/.test(rawLine);
     if (current && isBullet) {
-      current.endIndex = index;
       const body = rawLine.replace(/^\s*[-*+]\s+/, "").trim();
       const colonIndex = body.indexOf(":");
       if (colonIndex > 0) {
@@ -728,6 +727,8 @@ function parsePrecodeReviewMarkdown(text) {
         else if (/^style\/editorial\s+notes(?:\s*\([^)]*\))?$/.test(key)) current.fields.styleNotes = value;
         else if (key === "human readiness decision") current.fields.humanDecision = value;
         else if (key === "risk profile") current.fields.riskProfile = value;
+        else continue;
+        current.recordLines.push(index);
       }
       continue;
     }
@@ -737,10 +738,8 @@ function parsePrecodeReviewMarkdown(text) {
     if (/^#{1,6}\s+/.test(trimmed) || !isBullet) current = null;
   }
 
-  const excluded = new Set();
-  if (latest) {
-    for (let index = latest.startIndex; index <= latest.endIndex; index += 1) excluded.add(index);
-  }
+  // Only recognized review metadata is mutable. Keep other tasks and examples in the plan digest.
+  const excluded = new Set(latest?.recordLines || []);
   if (latestReadyIndex >= 0) excluded.add(latestReadyIndex);
   const canonicalBody = `${lines.filter((_, index) => !excluded.has(index)).join("\n").trimEnd()}\n`;
   const planBodyEmpty = canonicalBody.trim().length === 0;
@@ -861,6 +860,12 @@ function inspectPrecodeReportContent(content) {
     }
     const gateMatch = trimmed.match(/\b(?:stage\s*9|internal)\s+gate\b[^:\n]*:(?:[*_`]{1,3})?\s*(?:[*_`]{1,3})?(PENDING|APPROVED|PASS(?:ED)?|COMPLETE|DONE|READY)\b/i);
     if (gateMatch) egmGate = gateMatch[1].toUpperCase();
+  }
+  // The Review B prompt also permits a standalone verdict on the final line.
+  const lastLine = lines.findLast((line) => line.trim())?.trim() || "";
+  if (/^(READY|REVISE|BLOCKED)$/i.test(lastLine)) {
+    const terminal = lastLine.toUpperCase();
+    verdict = verdict && verdict !== terminal ? "" : terminal;
   }
   return { verdict, egmGate };
 }
