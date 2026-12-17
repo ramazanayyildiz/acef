@@ -160,8 +160,12 @@ Minimum flow:
 2. Requirements: user-facing behavior and acceptance criteria.
 3. Design: affected modules, API/contracts, data flow, UI flow, risks.
 4. Planning: story map or epic/story/task breakdown.
-5. Implement in small slices, using golden neighbors where possible.
-6. Review/test each slice.
+5. Pre-code fresh-context review (Goldfish gate): before coding starts, have an independent reviewer without the
+   planning conversation verify the frozen plan against the original request and actual code (default: 1-agent
+   Review B; high-risk payment/PII/security/major data-model: Review B + unmodified EGM Stage 9 in parallel; max 1
+   blocker-only re-check round; see `../../acef-specify/references/precode-goldfish-review.md`).
+6. Implement in small slices, using golden neighbors where possible.
+7. Review/test each slice.
 
 BMAD/Kiro outputs may be used as inputs if they already exist. Do not regenerate the same artifacts twice.
 

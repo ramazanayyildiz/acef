@@ -1,6 +1,6 @@
 ---
 name: acef-specify
-version: 1.0.0
+version: 1.1.0
 description: "Prepare requirements, design, and planning artifacts for ACEF brownfield large-feature work. Use when a route requires requirements/design/planning before implementation. Imports BMAD/Kiro/manual artifacts if they exist and does not regenerate them. If no artifacts exist, guides a lightweight requirements/design/planning flow and keeps traceability from requirements to stories/tasks."
 ---
 
@@ -11,6 +11,7 @@ Use this skill for Route B large features or unclear work that has escalated bey
 ## Sources
 
 - `../acef/references/ACEF_BROWNFIELD_ROUTES.md`
+- `references/precode-goldfish-review.md`
 - project adapter
 - existing BMAD/Kiro/manual artifacts if present
 
@@ -53,6 +54,17 @@ ask for an explicit non-BMAD lightweight exception; do not generate a BMAD-like 
    - golden neighbors
    - tests needed
    - open decisions
+7. Run the pre-code fresh-context review (Goldfish gate) per `references/precode-goldfish-review.md` before marking
+   the plan ready:
+   - **Default (standard/medium-risk Route B):** 1 fresh-context reviewer (**Review B**), given only the frozen plan,
+     original request, and repository code (plus maps if used) — no planning conversation, defense, or prior scores.
+   - **High-risk Route B (payment/money, PII, security/auth, or major data-model/migration):** run **Review B** and
+     unmodified **EGM Stage 9** in parallel, blind to each other, keeping `egm-style` findings separate from technical
+     blockers and leaving any Stage 9 human gate `PENDING`.
+   - **Loop cap:** after addressing findings (or recording a reasoned objection), Goldfish re-checks **blockers only,
+     at most once** (max 1 re-check round). Escalate any remaining blocker to the human owner.
+   - Record the enforced isolation class (`tool-confined` or `transcript-audited`). If no fresh-context reviewer can
+     run, record `Pre-code review: NOT RUN` — never treat an in-context self-review as a pass.
 
 ## Traceability Format
 
@@ -86,6 +98,7 @@ Design summary:
 Planning breakdown:
 Traceability:
 Open decisions:
+Pre-code review: PASS | REVISE | PENDING | NOT RUN (mode, isolation, report path, unresolved blockers)
 Ready for implementation: yes/no
 ```
 
@@ -94,5 +107,7 @@ Ready for implementation: yes/no
 - Do not turn small feature work into ceremony.
 - Do not overwrite BMAD/Kiro artifacts without approval.
 - Do not proceed to implementation if scope, AC, or affected modules are unclear.
+- Do not mark `Ready for implementation: yes` before the pre-code fresh-context review passes with no unresolved
+  blockers, unless the human owner records an explicit risk-acceptance exception.
 - Do not treat route classification as permission to run the large-feature lane. Capability preflight must pass first.
 - Do not treat trace IDs as bureaucracy; use them only to preserve requirement → story/scenario → task/test linkage.

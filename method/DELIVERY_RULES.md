@@ -93,6 +93,19 @@ classification says what the work needs; capability preflight proves what can ac
 BMAD is unavailable, the verdict is `HALT` until the human explicitly chooses to install/wire BMAD or accepts a
 non-Full Guarded exception with typed human approval.
 
+**Pre-code fresh-context review (Goldfish gate) for `acef-specify` / Route B.** Before a Route B plan produced or
+normalized by `acef-specify` (including non-Full lightweight exceptions) enters implementation, an independent
+fresh-context reviewer without the planning conversation must verify the frozen plan against the original request and
+actual code (`skills/acef-specify/references/precode-goldfish-review.md`). Default: 1-agent **Review B** (end-to-end
+success, failure, and recovery/abuse trace; first-test disproof; cross-repo contracts). High-risk additive overlay
+(payment/money, PII, security/auth, or major data-model/migration): run unmodified **EGM Stage 9** in parallel with
+Review B, blind to each other, keeping `egm-style` findings separate from technical blockers and leaving any Stage 9
+human gate `PENDING` (never auto-approved). Hard loop cap: at most **1** blocker-only re-check round; unresolved
+blockers escalate to the human owner. Record the isolation class (`tool-confined` or `transcript-audited`), or
+`NOT RUN` if no fresh-context reviewer is available (an in-context self-review does not satisfy the gate). In Full BMAD,
+do not stack EGM on top of the existing independent architecture gate. The `Slice lane` for small single-repo work is
+unchanged. *(Adopted from the 2026-12-17 `n=1` multi-repo trial; revisit defaults after the first two real features.)*
+
 Before any admitted ACEF lane executes, the conductor must write/update the preflight artifact described in `OPERATING_MODEL.md`.
 No preflight artifact with `PASS` means no planning, implementation, test generation, release, or done-state change.
 For multi-step features, the conductor must also create/update the feature delivery ledger described in
