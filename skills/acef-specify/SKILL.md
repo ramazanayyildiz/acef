@@ -93,6 +93,10 @@ Tasks should include dependencies and test strategy when non-trivial.
 
 ## Output
 
+Write the normalized `acef-specify` record to `docs/ai/ACEF_SPECIFY.md` by default (verify with
+`.acef/bin/acef-process-validator --check precode-review`, or `--spec <path>` for a standalone plan file; also enforced
+by `lane-selection`, `lane-closeout`, `precommit-gate`, and `acef-next` before implementation):
+
 ```md
 Route:
 Existing artifacts:

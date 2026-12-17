@@ -74,7 +74,7 @@ function usage() {
   console.log(`ACEF process validator
 
 Usage:
-  scripts/acef-process-validator [--repo <path>] [--check <name>] [--ledger <path>] [--adapter <path>] [--target-epic <n>]
+  scripts/acef-process-validator [--repo <path>] [--check <name>] [--ledger <path>] [--adapter <path>] [--spec <path>] [--high-risk] [--target-epic <n>]
 
 Checks:
   all                 Run all checks that have enough inputs
@@ -102,6 +102,7 @@ Checks:
   current-context    Require a role-scoped, ledger-reconciled hot context before worker dispatch
   pr-review          Validate bounded PR-review context and reject reviewer-authored patches
   spec-readiness     Require file-backed product/spec readiness before planning or dispatch
+  precode-review     Require pre-code fresh-context Goldfish review for Route B / acef-specify plans before implementation
   goal-coverage      Require user-facing goals to close with visible product surface evidence
   lane-selection     Require active lane choice to match recorded risk triggers
   lane-closeout      Require the active lane's complete validator bundle before close
@@ -154,6 +155,8 @@ function parseArgs(argv) {
     check: "all",
     ledger: "",
     adapter: "",
+    spec: "",
+    highRisk: false,
     targetEpic: 0,
   };
 
@@ -169,6 +172,10 @@ function parseArgs(argv) {
       args.ledger = argv[++index] || "";
     } else if (arg === "--adapter") {
       args.adapter = argv[++index] || "";
+    } else if (arg === "--spec") {
+      args.spec = argv[++index] || "";
+    } else if (arg === "--high-risk") {
+      args.highRisk = true;
     } else if (arg === "--target-epic") {
       args.targetEpic = Number(argv[++index] || "0");
     } else {
@@ -179,6 +186,7 @@ function parseArgs(argv) {
   args.repo = path.resolve(args.repo || process.cwd());
   if (args.ledger) args.ledger = resolvePath(args.ledger, args.repo);
   if (args.adapter) args.adapter = resolvePath(args.adapter, args.repo);
+  if (args.spec) args.spec = resolvePath(args.spec, args.repo);
   return args;
 }
 
@@ -573,6 +581,434 @@ function evidenceRawText(repoRoot, evidence) {
   const rawPath = resolvePath(evidence.rawArtifact.path, repoRoot);
   if (!exists(rawPath)) return "";
   return read(rawPath);
+}
+
+const PINNED_EGM_COMMIT = "8c29f56";
+const PRECODE_HIGH_RISK_PATTERN = /(?:^|[-_ /:])(?:high[-_ ]?risk|payment|money|billing|invoice|checkout|payout|subscription|refund|accounting|finance|financial|pii|personal[-_ ]?data|privacy|consent|gdpr|kvkk|tenant[-_ ]?privacy|security|auth(?:entication|orization|orisation|z)?|oauth|sso|permission|access[-_ ]?control|role|entitlement|credential|secret|token|session|encrypt|webhook|migration|data[-_ ]?model|major[-_ ]?data[-_ ]?model|schema[-_ ]?change|destructive)(?:$|[-_ /:])/i;
+const PRECODE_OVERALL_STATUSES = new Set(["READY", "REVISE", "BLOCKED", "PENDING", "NOT RUN"]);
+const PRECODE_REVIEW_B_STATUSES = new Set(["READY", "REVISE", "BLOCKED", "NOT RUN"]);
+const PRECODE_MODES = new Set(["review-b", "review-b+egm-stage9-parallel"]);
+const PRECODE_ISOLATIONS = new Set(["tool-confined", "transcript-audited"]);
+
+function precodeSpecifyPath(repoRoot, options = {}) {
+  if (options.spec) return resolvePath(options.spec, repoRoot);
+  return path.join(repoRoot, "docs", "ai", "ACEF_SPECIFY.md");
+}
+
+function isRouteB(activeRun) {
+  const candidates = [activeRun?.intakeDecision?.route, activeRun?.route];
+  return candidates.some((value) => /^(?:route\s*[-_:]?\s*)?b(?:$|[\s/:(-])/i.test(String(value || "").trim()));
+}
+
+function isImplementationOrLaterPhase(activeRun) {
+  if (!activeRun) return false;
+  if (activeRun.status === "complete") {
+    const disposition = String(activeRun.terminalDisposition || "").toUpperCase();
+    return !["FAIL", "REPLAN", "BLOCKED"].includes(disposition);
+  }
+  const phase = String(activeRun.activePhase || "").trim().toLowerCase();
+  if (!phase) return false;
+  if (new Set(["intake", "preflight", "discovery", "plan", "planning", "specify", "spec-readiness", "readiness", "precode-review", "goldfish-review"]).has(phase)) {
+    return false;
+  }
+  if (/(precode[-_ ]?review|goldfish[-_ ]?review|spec[-_ ]?readiness)/i.test(phase)) return false;
+  return /(atdd|develop|developer|\bdev\b|implement|implementation|coding|code[-_ ]?review|verify|patch|test[-_ ]?review|process[-_ ]?judge|closeout|complete|release)/i.test(phase);
+}
+
+function precodeReviewScope(activeRun) {
+  if (!activeRun) return { applicable: false, reason: "no-active-run" };
+  if (isFull(activeRun)) return { applicable: false, reason: "full-bmad" };
+  if (workflowId(activeRun) === "quick-fix") return { applicable: false, reason: "quick-fix" };
+  if (!isRouteB(activeRun)) return { applicable: false, reason: "not-route-b" };
+  return { applicable: true, reason: "route-b" };
+}
+
+function stripMarkdownToken(value) {
+  return String(value || "").trim().replace(/^[*_`]+|[*_`]+$/g, "").trim();
+}
+
+function hasTemplatePlaceholder(value) {
+  const text = String(value || "");
+  return /<[^>\n]{1,80}>/.test(text)
+    || /\b(?:READY|REVISE|BLOCKED|PENDING|NOT RUN)\s*\|\s*(?:READY|REVISE|BLOCKED|PENDING|NOT RUN)\b/i.test(text);
+}
+
+function parsePrecodeReviewMarkdown(text) {
+  const lines = String(text || "").split(/\r?\n/);
+  let inFence = false;
+  let fenceChar = "";
+  let current = null;
+  let latest = null;
+  let readyForImplementationRaw = "";
+  let topRiskProfile = "";
+
+  for (const rawLine of lines) {
+    const fenceMatch = rawLine.match(/^\s*(`{3,}|~{3,})/);
+    if (fenceMatch) {
+      const marker = fenceMatch[1][0];
+      if (!inFence) {
+        inFence = true;
+        fenceChar = marker;
+      } else if (marker === fenceChar) {
+        inFence = false;
+        fenceChar = "";
+      }
+      continue;
+    }
+    if (inFence) continue;
+
+    const trimmed = rawLine.trim();
+    if (!trimmed) continue;
+
+    const headerMatch = trimmed.match(/^(?:[-*+]\s+)?(?:[*_`]{1,3})?pre-code\s+review(?:[*_`]{1,3})?\s*:\s*(.*)$/i);
+    if (headerMatch) {
+      current = { rawStatus: stripMarkdownToken(headerMatch[1]), fields: {} };
+      latest = current;
+      continue;
+    }
+
+    const readyMatch = trimmed.match(/^(?:[-*+]\s+)?(?:[*_`]{1,3})?ready\s+for\s+implementation(?:[*_`]{1,3})?\s*:\s*(.*)$/i);
+    if (readyMatch) {
+      readyForImplementationRaw = stripMarkdownToken(readyMatch[1]);
+      current = null;
+      continue;
+    }
+
+    const isBullet = /^\s*[-*+]\s+/.test(rawLine) || /^\s{2,}\S/.test(rawLine);
+    if (current && isBullet) {
+      const body = rawLine.replace(/^\s*[-*+]\s+/, "").trim();
+      const colonIndex = body.indexOf(":");
+      if (colonIndex > 0) {
+        const key = stripMarkdownToken(body.slice(0, colonIndex)).toLowerCase().replace(/\s+/g, " ");
+        const rawValue = body.slice(colonIndex + 1).trim();
+        const value = stripMarkdownToken(rawValue);
+        if (key === "mode") current.fields.mode = value;
+        else if (key === "review b verdict" || key === "review b") current.fields.reviewBVerdict = value;
+        else if (/^egm\s+stage\s+9(?:\s+(?:verdict|status))?$/.test(key)) current.fields.egmStage9 = value;
+        else if (/^egm\s+runtime(?:\s*\([^)]*\))?$/.test(key)) current.fields.egmRuntime = rawValue;
+        else if (key === "isolation" || key === "isolation class") current.fields.isolation = value;
+        else if (/^re-?check\s+rounds?(?:\s+used)?$/.test(key)) current.fields.recheckRounds = value;
+        else if (/^report\s+paths?(?:\(s\))?$/.test(key)) current.fields.reportPaths = rawValue;
+        else if (/^unresolved\s+(?:technical\s+)?blockers?$/.test(key)) current.fields.unresolvedBlockers = value;
+        else if (/^style\/editorial\s+notes(?:\s*\([^)]*\))?$/.test(key)) current.fields.styleNotes = value;
+        else if (key === "human readiness decision") current.fields.humanDecision = value;
+        else if (key === "risk profile") current.fields.riskProfile = value;
+      }
+      continue;
+    }
+
+    const riskMatch = trimmed.match(/^(?:[*_`]{1,3})?risk\s+profile(?:[*_`]{1,3})?\s*:\s*(.*)$/i);
+    if (riskMatch) topRiskProfile = stripMarkdownToken(riskMatch[1]);
+    if (/^#{1,6}\s+/.test(trimmed) || !isBullet) current = null;
+  }
+
+  let readyForImplementation = "";
+  if (/^yes$/i.test(readyForImplementationRaw)) readyForImplementation = "yes";
+  else if (/^no$/i.test(readyForImplementationRaw)) readyForImplementation = "no";
+  else if (readyForImplementationRaw) readyForImplementation = "invalid";
+
+  return {
+    found: Boolean(latest),
+    rawStatus: latest?.rawStatus || "",
+    fields: latest?.fields || {},
+    riskProfile: latest?.fields?.riskProfile || topRiskProfile,
+    readyForImplementation,
+    readyForImplementationRaw,
+  };
+}
+
+function parsePrecodeStatus(raw, allowed) {
+  const cleaned = stripMarkdownToken(raw);
+  if (!cleaned || hasTemplatePlaceholder(cleaned) || /\|/.test(cleaned)) return "";
+  const match = cleaned.match(/^(READY|REVISE|BLOCKED|PENDING|NOT\s+RUN)\b/i);
+  if (!match) return "";
+  const normalized = match[1].toUpperCase().replace(/\s+/g, " ");
+  return allowed.has(normalized) ? normalized : "";
+}
+
+function parseHumanReadinessDecision(raw) {
+  const cleaned = stripMarkdownToken(raw);
+  if (!cleaned) return { kind: "missing", detail: "" };
+  if (hasTemplatePlaceholder(cleaned) || /\|/.test(cleaned)) return { kind: "invalid", detail: cleaned };
+  if (/^pending$/i.test(cleaned)) return { kind: "pending", detail: "" };
+  const approvedMatch = cleaned.match(/^approved\s*(?:\(([^)]+)\)|[:\-–—]\s*(.+))$/i);
+  if (approvedMatch) {
+    const detail = (approvedMatch[1] || approvedMatch[2] || "").trim();
+    return detail.length >= 3 ? { kind: "approved", detail } : { kind: "invalid", detail: cleaned };
+  }
+  const riskMatch = cleaned.match(/^risk[-_ ]?accepted\s*(?:\(([^)]+)\)|[:\-–—]\s*(.+))$/i);
+  if (riskMatch) {
+    const detail = (riskMatch[1] || riskMatch[2] || "").trim();
+    return detail.length >= 4 ? { kind: "risk-accepted", detail } : { kind: "invalid", detail: cleaned };
+  }
+  return { kind: "invalid", detail: cleaned };
+}
+
+function parsePrecodeReportPaths(raw) {
+  const cleaned = String(raw || "").trim();
+  if (!cleaned || /^(?:none|n\/a|pending)$/i.test(stripMarkdownToken(cleaned))) return [];
+  return cleaned
+    .split(/[,;\n]+|\s+and\s+/i)
+    .map((part) => {
+      const trimmed = part.trim();
+      const backticked = trimmed.match(/`([^`]+)`/);
+      const candidate = backticked
+        ? backticked[1].trim()
+        : trimmed.replace(/^[A-Za-z0-9 _-]+:\s*/, "").trim();
+      return candidate.replace(/\s*\([^)]*\)\s*$/, "").replace(/^`+|`+$/g, "").trim();
+    })
+    .filter(Boolean);
+}
+
+function isHighRiskPrecode(repoRoot, activeRun, triggers = [], parsed = {}, explicitHighRisk = false) {
+  if (explicitHighRisk) return true;
+  if (stripMarkdownToken(parsed.fields?.mode || "").toLowerCase() === "review-b+egm-stage9-parallel") return true;
+  if (/high/i.test(String(parsed.riskProfile || ""))) return true;
+  const combined = [...(triggers || [])];
+  const readinessFile = specReadinessPath(repoRoot, activeRun);
+  if (exists(readinessFile)) {
+    try {
+      const readiness = JSON.parse(read(readinessFile));
+      if (Array.isArray(readiness.riskFlags)) combined.push(...readiness.riskFlags);
+    } catch {}
+  }
+  return combined.some((item) => PRECODE_HIGH_RISK_PATTERN.test(String(item || "").trim()));
+}
+
+function validatePrecodeReviewFile(repoRoot, filePath, options = {}) {
+  const failures = [];
+  const label = path.relative(repoRoot, filePath) || filePath;
+  if (!exists(filePath)) {
+    return [`Missing pre-code review record at ${label}`];
+  }
+  const parsed = parsePrecodeReviewMarkdown(read(filePath));
+  if (!parsed.found) {
+    return [`${label} is missing a 'Pre-code review:' record`];
+  }
+  const fields = parsed.fields;
+  const highRisk = isHighRiskPrecode(repoRoot, options.activeRun || null, options.triggers || [], parsed, Boolean(options.highRisk));
+  const status = parsePrecodeStatus(parsed.rawStatus, PRECODE_OVERALL_STATUSES);
+  if (!status) {
+    failures.push(`Pre-code review status invalid (${parsed.rawStatus || "empty"}); expected READY, REVISE, BLOCKED, PENDING, or NOT RUN`);
+  }
+
+  const humanDecision = parseHumanReadinessDecision(fields.humanDecision);
+  const riskAccepted = humanDecision.kind === "risk-accepted";
+  if (humanDecision.kind === "missing") {
+    failures.push("Human readiness decision is missing");
+  } else if (humanDecision.kind === "pending") {
+    failures.push("Human readiness decision is pending");
+  } else if (humanDecision.kind === "invalid") {
+    failures.push(`Human readiness decision invalid (${humanDecision.detail}); expected approved (<date>) or risk-accepted (<reason>)`);
+  }
+
+  if (options.requireReadyYes !== false) {
+    if (!parsed.readyForImplementation) {
+      failures.push("Ready for implementation: yes is required before implementation");
+    } else if (parsed.readyForImplementation === "invalid") {
+      failures.push(`Ready for implementation invalid (${parsed.readyForImplementationRaw}); expected yes or no`);
+    } else if (parsed.readyForImplementation !== "yes") {
+      failures.push("Ready for implementation is no");
+    }
+  }
+
+  const reviewBVerdict = parsePrecodeStatus(fields.reviewBVerdict, PRECODE_REVIEW_B_STATUSES);
+  if (!fields.reviewBVerdict) {
+    failures.push("Review B verdict is missing");
+  } else if (!reviewBVerdict) {
+    failures.push(`Review B verdict invalid (${fields.reviewBVerdict}); expected READY, REVISE, BLOCKED, or NOT RUN`);
+  }
+  const reviewBRan = Boolean(reviewBVerdict && reviewBVerdict !== "NOT RUN");
+
+  const egmRaw = stripMarkdownToken(fields.egmStage9 || "");
+  let egmState = "";
+  if (egmRaw && !hasTemplatePlaceholder(egmRaw) && !/\|/.test(egmRaw)) {
+    if (/^written\b/i.test(egmRaw)) egmState = "written";
+    else if (/^not\s+run\b/i.test(egmRaw)) egmState = "NOT RUN";
+    else if (/^n\/a$/i.test(egmRaw)) egmState = "n/a";
+  }
+  const egmRan = egmState === "written";
+
+  if (highRisk) {
+    if (!egmRaw) {
+      failures.push("high-risk Route B requires EGM Stage 9 status (written (internal gate PENDING) or NOT RUN)");
+    } else if (!egmState || egmState === "n/a") {
+      failures.push(`high-risk Route B EGM Stage 9 invalid (${egmRaw}); expected written (internal gate PENDING) or NOT RUN`);
+    } else if (egmState === "NOT RUN" && !riskAccepted) {
+      failures.push("high-risk Route B has EGM Stage 9: NOT RUN; explicit human risk-accepted decision is required");
+    }
+  } else if (egmRaw && !egmState) {
+    failures.push(`EGM Stage 9 status invalid (${egmRaw})`);
+  }
+
+  const modeRaw = stripMarkdownToken(fields.mode || "").toLowerCase();
+  const anyRan = reviewBRan || egmRan;
+  if (anyRan || modeRaw) {
+    if (!modeRaw) {
+      failures.push("Mode is missing (expected review-b or review-b+egm-stage9-parallel)");
+    } else if (!PRECODE_MODES.has(modeRaw)) {
+      failures.push(`Mode invalid (${fields.mode}); expected review-b or review-b+egm-stage9-parallel`);
+    } else if (highRisk && modeRaw !== "review-b+egm-stage9-parallel") {
+      failures.push("high-risk Route B requires Mode: review-b+egm-stage9-parallel");
+    }
+  }
+
+  if (egmRan) {
+    if (/internal\s+gate\s*[:=]?\s*(?:approved|pass(?:ed)?|complete|done)/i.test(egmRaw)) {
+      failures.push("EGM Stage 9 internal gate must remain PENDING and cannot be auto-approved");
+    }
+    const runtimeRaw = String(fields.egmRuntime || "").trim();
+    if (!runtimeRaw || hasTemplatePlaceholder(runtimeRaw) || !runtimeRaw.includes(PINNED_EGM_COMMIT)) {
+      failures.push(`EGM runtime must cite pinned commit ${PINNED_EGM_COMMIT} without placeholders`);
+    }
+    const preflightPath = path.join(repoRoot, "docs", "ai", "ACEF_PREFLIGHT.md");
+    if (!exists(preflightPath)) {
+      failures.push(`docs/ai/ACEF_PREFLIGHT.md is missing (must record EGM local path and commit ${PINNED_EGM_COMMIT})`);
+    } else {
+      const preflightText = read(preflightPath);
+      const egmLines = preflightText.split(/\r?\n/).filter((line) => new RegExp(`\\begm\\b|elephant-goldfish|${PINNED_EGM_COMMIT}`, "i").test(line));
+      const hasCommit = preflightText.includes(PINNED_EGM_COMMIT);
+      const hasLocalPath = egmLines.some((line) => /(?:^|[\s|`'(:])(?:~\/|\/|\.\/|\.\.\/)[^\s`'",);<>]+/.test(line) && !/<[^>]+>/.test(line));
+      if (!hasCommit || !hasLocalPath) {
+        failures.push(`docs/ai/ACEF_PREFLIGHT.md must record both the EGM local path and pinned commit ${PINNED_EGM_COMMIT}`);
+      }
+    }
+  }
+
+  const isolationRaw = stripMarkdownToken(fields.isolation || "").toLowerCase();
+  if (anyRan) {
+    if (!isolationRaw) {
+      failures.push("Isolation class is missing (expected tool-confined or transcript-audited)");
+    } else if (!PRECODE_ISOLATIONS.has(isolationRaw)) {
+      failures.push(`Isolation class invalid (${fields.isolation}); an in-context self-review does not satisfy the Goldfish gate (use tool-confined or transcript-audited)`);
+    }
+  } else if (isolationRaw && !PRECODE_ISOLATIONS.has(isolationRaw) && !/^(?:n\/a|none)$/i.test(isolationRaw)) {
+    failures.push(`Isolation class invalid (${fields.isolation}); use tool-confined or transcript-audited`);
+  }
+
+  const roundsRaw = stripMarkdownToken(fields.recheckRounds || "");
+  if (anyRan || roundsRaw) {
+    if (!roundsRaw) {
+      failures.push("Re-check rounds used is missing (expected 0 or 1, max 1)");
+    } else if (hasTemplatePlaceholder(roundsRaw) || /\|/.test(roundsRaw)) {
+      failures.push(`Re-check rounds used invalid (${fields.recheckRounds}); expected 0 or 1 (max 1)`);
+    } else {
+      const roundMatch = roundsRaw.match(/^(\d+)\b/);
+      if (!roundMatch) {
+        failures.push(`Re-check rounds used invalid (${fields.recheckRounds}); expected integer 0 or 1`);
+      } else {
+        const rounds = Number(roundMatch[1]);
+        if (rounds > 1) failures.push(`Re-check rounds used is ${rounds}; exceeds hard cap of 1`);
+      }
+    }
+  }
+
+  if (anyRan) {
+    const reportsRaw = String(fields.reportPaths || "").trim();
+    if (!reportsRaw || hasTemplatePlaceholder(reportsRaw)) {
+      failures.push("Report path(s) is missing or contains a template placeholder");
+    } else {
+      const reportPaths = parsePrecodeReportPaths(reportsRaw);
+      if (!reportPaths.length) {
+        failures.push("Report path(s) must list at least one existing review report");
+      } else {
+        const resolvedSet = new Set();
+        for (const entry of reportPaths) {
+          if (path.isAbsolute(entry) || /^(?:https?:)?\/\//i.test(entry)) {
+            failures.push(`Report path must be repository-relative: ${entry}`);
+            continue;
+          }
+          const resolved = resolvePath(entry, repoRoot);
+          if (!resolved.startsWith(`${repoRoot}${path.sep}`)) {
+            failures.push(`Report path escapes repository root: ${entry}`);
+            continue;
+          }
+          let isFile = false;
+          try { isFile = fs.statSync(resolved).isFile(); } catch { isFile = false; }
+          if (!isFile) {
+            failures.push(`Report path not found: ${entry}`);
+            continue;
+          }
+          resolvedSet.add(resolved);
+        }
+        if (reviewBRan && egmRan && reportPaths.length >= 1 && resolvedSet.size < 2) {
+          failures.push("parallel Review B + EGM Stage 9 requires two distinct existing report paths");
+        }
+      }
+    }
+  }
+
+  const blockersRaw = stripMarkdownToken(fields.unresolvedBlockers || "");
+  if (anyRan || status === "READY" || blockersRaw) {
+    if (!blockersRaw || hasTemplatePlaceholder(blockersRaw) || /\|/.test(blockersRaw)) {
+      failures.push("Unresolved technical blockers is missing (expected none or blocker IDs)");
+    } else {
+      const cleared = /^(?:none|0|none\s*\(0\))$/i.test(blockersRaw);
+      if (!cleared) {
+        if (status === "READY") {
+          failures.push(`Pre-code review cannot be READY while unresolved technical blockers remain (${blockersRaw})`);
+        }
+        if (!riskAccepted) {
+          failures.push(`unresolved technical blockers (${blockersRaw}) require resolution or explicit human risk-accepted decision`);
+        }
+      }
+    }
+  }
+
+  if (status === "READY" && reviewBVerdict && reviewBVerdict !== "READY") {
+    failures.push(`Pre-code review cannot be READY when Review B verdict is ${reviewBVerdict}`);
+  }
+  if (status && status !== "READY" && !riskAccepted) {
+    failures.push(`Pre-code review is ${status}; requires READY or explicit human risk-accepted decision`);
+  }
+  if (reviewBVerdict && reviewBVerdict !== "READY" && !riskAccepted) {
+    failures.push(`Review B verdict is ${reviewBVerdict}; requires READY or explicit human risk-accepted decision`);
+  }
+
+  return failures;
+}
+
+function validatePrecodeReviewForDispatch(repoRoot, activeRun, triggers = [], options = {}) {
+  if (options.spec) {
+    return validatePrecodeReviewFile(repoRoot, precodeSpecifyPath(repoRoot, options), {
+      activeRun,
+      triggers,
+      highRisk: options.highRisk,
+      requireReadyYes: true,
+    });
+  }
+  if (!activeRun) {
+    const defaultPath = precodeSpecifyPath(repoRoot);
+    if (!exists(defaultPath)) return [];
+    return validatePrecodeReviewFile(repoRoot, defaultPath, {
+      activeRun: null,
+      triggers,
+      highRisk: options.highRisk,
+      requireReadyYes: true,
+    });
+  }
+  const scope = precodeReviewScope(activeRun);
+  if (!scope.applicable) return [];
+  const filePath = precodeSpecifyPath(repoRoot);
+  if (isImplementationOrLaterPhase(activeRun)) {
+    return validatePrecodeReviewFile(repoRoot, filePath, {
+      activeRun,
+      triggers,
+      highRisk: options.highRisk,
+      requireReadyYes: true,
+    });
+  }
+  if (!exists(filePath)) return [];
+  const parsed = parsePrecodeReviewMarkdown(read(filePath));
+  if (parsed.readyForImplementation === "yes") {
+    return validatePrecodeReviewFile(repoRoot, filePath, {
+      activeRun,
+      triggers,
+      highRisk: options.highRisk,
+      requireReadyYes: true,
+    });
+  }
+  return [];
 }
 
 function specReadinessPath(repoRoot, activeRun = null) {
@@ -3770,6 +4206,7 @@ function checkLaneSelection(repoRoot) {
   }
   const allTriggers = [...new Set([...triggers, ...inferredTriggers])];
   failures.push(...validateSpecReadinessForDispatch(repoRoot, activeRun, allTriggers));
+  failures.push(...validatePrecodeReviewForDispatch(repoRoot, activeRun, allTriggers));
   const workflowRationale = activeRun.workflowRationale || activeRun.laneRationale;
   if (!workflowRationale || !String(workflowRationale).trim()) {
     failures.push("active run requires workflowRationale");
@@ -3856,6 +4293,62 @@ function checkSpecReadiness(repoRoot) {
     return result("spec-readiness", true, `Spec readiness ${verdict.status} for ${activeRun.activeStory}`);
   }
   return result("spec-readiness", false, failures.join("; "));
+}
+
+function checkPrecodeReview(repoRoot, options = {}) {
+  const activeRun = typedActiveRun(repoRoot);
+  if (options.spec) {
+    const filePath = precodeSpecifyPath(repoRoot, options);
+    const triggers = (activeRun?.riskTriggers || []).map((item) => String(item).toLowerCase());
+    const failures = validatePrecodeReviewFile(repoRoot, filePath, {
+      activeRun,
+      triggers,
+      highRisk: options.highRisk,
+      requireReadyYes: true,
+    });
+    return failures.length
+      ? result("precode-review", false, failures.join("; "))
+      : result("precode-review", true, `Pre-code Goldfish review passed for ${displayPath(repoRoot, filePath)}`);
+  }
+  if (!activeRun) {
+    const defaultPath = precodeSpecifyPath(repoRoot);
+    if (!exists(defaultPath)) {
+      return result("precode-review", true, "No typed active run or pre-code review artifact");
+    }
+    const failures = validatePrecodeReviewFile(repoRoot, defaultPath, {
+      activeRun: null,
+      triggers: [],
+      highRisk: options.highRisk,
+      requireReadyYes: true,
+    });
+    return failures.length
+      ? result("precode-review", false, failures.join("; "))
+      : result("precode-review", true, `Pre-code Goldfish review passed for ${displayPath(repoRoot, defaultPath)}`);
+  }
+  const scope = precodeReviewScope(activeRun);
+  if (!scope.applicable) {
+    const reasonText = scope.reason === "full-bmad"
+      ? "Full BMAD uses the existing Architecture Conformance Gate; pre-code Goldfish review is not stacked"
+      : "Pre-code Goldfish review not required for this route/workflow";
+    return result("precode-review", true, reasonText);
+  }
+  const triggers = (activeRun.riskTriggers || []).map((item) => String(item).toLowerCase());
+  let activeScope = null;
+  if (activeRun.workerScopePath) {
+    try {
+      activeScope = parseWorkerScope(resolvePath(activeRun.workerScopePath, repoRoot));
+    } catch {
+      activeScope = null;
+    }
+  }
+  const allTriggers = [...new Set([...triggers, ...inferredRiskTriggers(pathHints(repoRoot, activeScope))])];
+  const failures = validatePrecodeReviewForDispatch(repoRoot, activeRun, allTriggers, options);
+  if (failures.length) return result("precode-review", false, failures.join("; "));
+  const filePath = precodeSpecifyPath(repoRoot);
+  if (!isImplementationOrLaterPhase(activeRun)) {
+    return result("precode-review", true, `Planning phase (${activeRun.activePhase || "planning"}); pre-code Goldfish review not required until ready for implementation`);
+  }
+  return result("precode-review", true, `Pre-code Goldfish review passed for ${displayPath(repoRoot, filePath)}`);
 }
 
 const USER_VISIBLE_SURFACES = new Set(["ui", "admin", "mobile", "http"]);
@@ -4273,6 +4766,7 @@ function checkPrecommitGate(repoRoot) {
         checkRunAuthorization(repoRoot, { requireScopeRunId: true }),
         checkWorkerScope(repoRoot),
         checkReviewCircuitBreaker(repoRoot),
+        checkPrecodeReview(repoRoot),
       ];
       const phaseFailures = phaseChecks.filter((item) => !item.ok)
         .map((item) => `${item.name}: ${item.message}`);
@@ -4457,8 +4951,8 @@ function checkPrecommitGate(repoRoot) {
       ? compatibilityTerminalNonPassEpic
         ? []
         : ["run-authorization", "review-circuit-breaker", "gate-transition"]
-      : ["run-authorization", "review-circuit-breaker", ...(stagedGateTransition ? ["gate-transition"] : []), ...(closingPhase ? ["gate-decider", "gate-verdict", ...(isSingleReviewQuickFix(execution.record) ? ["quick-fix-closeout"] : []), ...(epicClosing ? ["epic-process-judge"] : []), "lean-evidence"] : [])]
-    : ["run-authorization", ...(legacyStandardPassCloseout ? ["gate-verdict"] : []), "lean-evidence"];
+      : ["run-authorization", "precode-review", "review-circuit-breaker", ...(stagedGateTransition ? ["gate-transition"] : []), ...(closingPhase ? ["gate-decider", "gate-verdict", ...(isSingleReviewQuickFix(execution.record) ? ["quick-fix-closeout"] : []), ...(epicClosing ? ["epic-process-judge"] : []), "lean-evidence"] : [])]
+    : ["run-authorization", "precode-review", ...(legacyStandardPassCloseout ? ["gate-verdict"] : []), "lean-evidence"];
   const failures = [];
   if (compatibilityTerminalNonPassEpic) {
     if (compatibilityTerminalRecordStaged) {
@@ -4492,6 +4986,8 @@ function checkPrecommitGate(repoRoot) {
   for (const name of subChecks) {
     const sub = name === "run-authorization"
       ? checkRunAuthorization(repoRoot, { requireScopeRunId: true })
+      : name === "precode-review"
+        ? checkPrecodeReview(repoRoot)
       : name === "review-circuit-breaker"
         ? checkReviewCircuitBreaker(repoRoot)
         : name === "gate-decider"
@@ -4604,6 +5100,8 @@ function evaluateProcessChecks(repoRoot, checks, options = {}) {
     repo: path.resolve(repoRoot),
     ledger: options.ledger || null,
     adapter: options.adapter || null,
+    spec: options.spec || null,
+    highRisk: Boolean(options.highRisk),
     targetEpic: options.targetEpic || null,
   };
   // Installation/capability probes must remain usable even when an unrelated legacy
@@ -4641,6 +5139,7 @@ function evaluateProcessChecks(repoRoot, checks, options = {}) {
     if (check === "current-context") return checkCurrentContext(args.repo, ledger);
     if (check === "pr-review") return checkPrReview(args.repo);
     if (check === "spec-readiness") return checkSpecReadiness(args.repo);
+    if (check === "precode-review") return checkPrecodeReview(args.repo, { spec: args.spec, highRisk: args.highRisk });
     if (check === "goal-coverage") return checkGoalCoverage(args.repo);
     if (check === "lane-selection") return checkLaneSelection(args.repo);
     if (check === "lane-closeout") return checkLaneCloseout(args.repo, ledger, adapter, registry);
@@ -4672,7 +5171,7 @@ function main() {
   }
 
   const checks = args.check === "all"
-    ? ["clean-tree", "preflight", "claims", "adapter-freshness", "installation-freshness", "objective-supervision", "pattern-registry", "reuse-before-create", "do-not-copy", "partial-workshape", "finding-promotion", "graduation-reconciliation", "vertical-slice", "test-authenticity", "guarded-test-floor", "actor-separation", "worker-scope", "evidence-manifest", "gate-verdict", "gate-decider", "epic-process-judge", "source-reconciliation", "epic-context-pack", "current-context", "pr-review", "spec-readiness", "goal-coverage", "lane-selection", "lane-closeout", "direct-lifecycle", "lightweight-lifecycle", "quick-fix-closeout", "lean-evidence", "control-dosing", "capability-change", "session-handoff", "seeded-epic-gates", "epic-boundary", "epic-transition-approval", "run-authorization", "review-circuit-breaker", "replan-counter"]
+    ? ["clean-tree", "preflight", "claims", "adapter-freshness", "installation-freshness", "objective-supervision", "pattern-registry", "reuse-before-create", "do-not-copy", "partial-workshape", "finding-promotion", "graduation-reconciliation", "vertical-slice", "test-authenticity", "guarded-test-floor", "actor-separation", "worker-scope", "evidence-manifest", "gate-verdict", "gate-decider", "epic-process-judge", "source-reconciliation", "epic-context-pack", "current-context", "pr-review", "spec-readiness", "precode-review", "goal-coverage", "lane-selection", "lane-closeout", "direct-lifecycle", "lightweight-lifecycle", "quick-fix-closeout", "lean-evidence", "control-dosing", "capability-change", "session-handoff", "seeded-epic-gates", "epic-boundary", "epic-transition-approval", "run-authorization", "review-circuit-breaker", "replan-counter"]
     : [args.check];
   const results = evaluateProcessChecks(args.repo, checks, args);
 

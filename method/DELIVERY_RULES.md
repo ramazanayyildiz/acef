@@ -107,7 +107,9 @@ or cannot resolve, record `EGM Stage 9: NOT RUN` and proceed only with explicit 
 cap: at most **1** blocker-only re-check round; unresolved blockers escalate to the human owner. Record the isolation
 class (`tool-confined` or `transcript-audited`), or `NOT RUN` if no fresh-context reviewer is available (an in-context
 self-review does not satisfy the gate). In Full BMAD the existing Architecture Conformance Gate is the Goldfish gate;
-do not add Review B or EGM on top of it. The `Slice lane` for small single-repo work is unchanged. *(Adopted from the
+do not add Review B or EGM on top of it. The `Slice lane` for small single-repo work is unchanged. Write the record to `docs/ai/ACEF_SPECIFY.md` by default;
+`.acef/bin/acef-process-validator --check precode-review` (and `lane-selection`, `lane-closeout`, `precommit-gate`, and
+`acef-next`) enforces the gate before implementation while keeping planning open. *(Adopted from the
 2026-12-17 `n=1` multi-repo trial; revisit defaults after the first two real features.)*
 
 Before any admitted ACEF lane executes, the conductor must write/update the preflight artifact described in `OPERATING_MODEL.md`.

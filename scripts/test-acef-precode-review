@@ -1,0 +1,447 @@
+#!/usr/bin/env node
+const assert = require("node:assert/strict");
+const cp = require("node:child_process");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+
+const repoRoot = path.resolve(__dirname, "..");
+const validator = path.join(repoRoot, "scripts", "acef-process-validator");
+const nextBin = path.join(repoRoot, "scripts", "acef-next");
+const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "acef-precode-review-"));
+
+function run(bin, args, cwd) {
+  return cp.spawnSync(process.execPath, [bin, ...args], {
+    cwd,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+}
+
+function check(repo, name, extra = []) {
+  const res = run(validator, ["--repo", repo, "--check", name, ...extra], repo);
+  return { status: res.status, out: `${res.stdout}${res.stderr}`.trim() };
+}
+
+function next(repo, extra = []) {
+  const res = run(nextBin, ["--repo", repo, ...extra], repo);
+  return { status: res.status, json: JSON.parse(res.stdout), out: `${res.stdout}${res.stderr}`.trim() };
+}
+
+function write(repo, rel, content) {
+  const full = path.join(repo, rel);
+  fs.mkdirSync(path.dirname(full), { recursive: true });
+  fs.writeFileSync(full, typeof content === "string" ? content : `${JSON.stringify(content, null, 2)}\n`);
+}
+
+function makeRepo(name) {
+  const dir = path.join(tmpRoot, name);
+  fs.mkdirSync(path.join(dir, "docs", "ai", "reports"), { recursive: true });
+  const git = (args) => cp.execFileSync("git", args, { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+  git(["init", "-q"]);
+  git(["config", "user.name", "ACEF Test"]);
+  git(["config", "user.email", "acef@example.test"]);
+  write(dir, "AGENTS.md", "# Agent entry\n");
+  write(dir, "docs/ai/ACEF_DELIVERY_LEDGER.md", "# Ledger\n\n## Session Handoff\nlast_passed_gate: none\n");
+  write(dir, "docs/ai/ACEF_ACTIVE_LEDGER", "docs/ai/ACEF_DELIVERY_LEDGER.md\n");
+  write(dir, "docs/ai/ACEF_CURRENT_CONTEXT.md", [
+    "source_ledger: docs/ai/ACEF_DELIVERY_LEDGER.md",
+    "active_story: Add billing workflow",
+    "active_phase: development",
+    "last_passed_gate: none",
+    "",
+    "## Current Work",
+    "Add billing workflow",
+    "",
+  ].join("\n"));
+  git(["add", "."]);
+  git(["-c", "commit.gpgsign=false", "commit", "-qm", "init"]);
+  const head = git(["rev-parse", "--short", "HEAD"]);
+  return { dir, head, git };
+}
+
+function specReadinessPass(head, riskFlags = ["payment"]) {
+  return {
+    status: "PASS",
+    ambiguity: 0.12,
+    dimensions: { goal: 0.9, boundary: 0.9, constraint: 0.85, acceptance: 0.9 },
+    tier1: {
+      problem: "pass",
+      persona: "pass",
+      success_metric: "pass",
+      non_goals: "pass",
+      given_when_then: "pass",
+      data_entity: "pass",
+      acceptance_criteria: "pass",
+      smell_words: [],
+    },
+    riskFlags,
+    missing: [],
+    blockingQuestions: [],
+    assumptions: [],
+    nextArtifact: "story-plan",
+    repositoryCommit: head,
+    verdictReason: "Product requirements are clear.",
+  };
+}
+
+function baseRouteBRun(overrides = {}) {
+  return {
+    schema: "acef.active-run.v2",
+    runId: "RUN-route-b",
+    repo: "demo",
+    workflowId: "lightweight",
+    assuranceProfile: "guarded",
+    scopeUnit: "story",
+    status: "active",
+    activeStory: "Add billing workflow",
+    activePhase: "development",
+    workerRole: "developer",
+    workflowRationale: "Route B lightweight exception",
+    assuranceRationale: "Payment workflow.",
+    intakeDecision: {
+      routingPolicyVersion: "two-axis-v1",
+      route: "B",
+      confidence: "high",
+      inferredAnswers: ["Multi-module feature."],
+      executionApproved: true,
+      unresolvedQuestions: [],
+    },
+    riskTriggers: ["feature", "payment"],
+    workerScopePath: "docs/ai/ACEF_ACTIVE_WORKER_SCOPE.json",
+    ledgerPath: "docs/ai/ACEF_DELIVERY_LEDGER.md",
+    contextPath: "docs/ai/ACEF_CURRENT_CONTEXT.md",
+    ...overrides,
+  };
+}
+
+function writeScope(repo, overrides = {}) {
+  write(repo, "docs/ai/ACEF_ACTIVE_WORKER_SCOPE.json", {
+    runId: "RUN-route-b",
+    activeStory: "Add billing workflow",
+    phase: "development",
+    workerId: "dev-1",
+    allowedPaths: ["src/billing.js"],
+    allowedCommands: ["npm test"],
+    baseRef: "HEAD",
+    maxCommits: 1,
+    canEditLedger: false,
+    canSpawnAgents: false,
+    ...overrides,
+  });
+}
+
+function writePreflight(repo, egmLine = "- EGM Stage 9 runtime: google/elephant-goldfish-model@8c29f56 (`/opt/egm-runtime`)") {
+  write(repo, "docs/ai/ACEF_PREFLIGHT.md", `# Preflight\nStatus: PASS\n${egmLine}\n`);
+}
+
+function writeReports(repo) {
+  write(repo, "docs/ai/reports/review-b.md", "# Review B\nVerdict: READY\n");
+  write(repo, "docs/ai/reports/egm-stage9.md", "# EGM Stage 9\nStage 9 gate: PENDING\n");
+}
+
+function validHighRiskSpecify(overrides = {}) {
+  const fields = {
+    status: "READY",
+    mode: "review-b+egm-stage9-parallel",
+    reviewB: "READY",
+    egm: "written (internal gate PENDING)",
+    egmRuntime: "google/elephant-goldfish-model@8c29f56 (/opt/egm-runtime)",
+    isolation: "tool-confined",
+    rounds: "1 (max 1)",
+    reports: "`docs/ai/reports/review-b.md`, `docs/ai/reports/egm-stage9.md`",
+    blockers: "none",
+    style: "3 (non-blocking)",
+    human: "approved (2026-12-18)",
+    ready: "yes",
+    ...overrides,
+  };
+  return [
+    "# Route B Plan",
+    "",
+    `Pre-code review: ${fields.status}`,
+    ...(fields.mode !== null ? [`- Mode: ${fields.mode}`] : []),
+    ...(fields.reviewB !== null ? [`- Review B verdict: ${fields.reviewB}`] : []),
+    ...(fields.egm !== null ? [`- EGM Stage 9: ${fields.egm}`] : []),
+    ...(fields.egmRuntime !== null ? [`- EGM runtime (when applicable): ${fields.egmRuntime}`] : []),
+    ...(fields.isolation !== null ? [`- Isolation: ${fields.isolation}`] : []),
+    ...(fields.rounds !== null ? [`- Re-check rounds used: ${fields.rounds}`] : []),
+    ...(fields.reports !== null ? [`- Report path(s): ${fields.reports}`] : []),
+    ...(fields.blockers !== null ? [`- Unresolved technical blockers: ${fields.blockers}`] : []),
+    ...(fields.style !== null ? [`- Style/editorial notes (separate, non-blocking): ${fields.style}`] : []),
+    ...(fields.human !== null ? [`- Human readiness decision: ${fields.human}`] : []),
+    ...(fields.ready !== null ? [`Ready for implementation: ${fields.ready}`] : []),
+    "",
+  ].join("\n");
+}
+
+function expectPass(res, label) {
+  assert.equal(res.status, 0, `${label} expected PASS, got ${res.status}: ${res.out}`);
+}
+
+function expectFail(res, label, pattern) {
+  assert.notEqual(res.status, 0, `${label} expected FAIL, got PASS: ${res.out}`);
+  if (pattern) assert.match(res.out, pattern, `${label} output mismatch: ${res.out}`);
+}
+
+try {
+  // 1. No active run and no ACEF_SPECIFY.md
+  {
+    const { dir } = makeRepo("empty");
+    expectPass(check(dir, "precode-review"), "empty repo");
+  }
+
+  // 2. Non-Route-B / Slice lane / quick-fix / legacy lightweight / Full BMAD skip
+  {
+    const { dir, head } = makeRepo("skips");
+    write(dir, "docs/ai/ACEF_SPEC_READINESS.json", specReadinessPass(head, []));
+
+    write(dir, "docs/ai/ACEF_ACTIVE_RUN.json", baseRouteBRun({
+      assuranceProfile: "baseline",
+      riskTriggers: [],
+      intakeDecision: { routingPolicyVersion: "two-axis-v1", route: "A", confidence: "high", inferredAnswers: ["Small slice."], executionApproved: true, unresolvedQuestions: [] },
+    }));
+    expectPass(check(dir, "precode-review"), "route A / slice");
+
+    write(dir, "docs/ai/ACEF_ACTIVE_RUN.json", baseRouteBRun({
+      workflowId: "quick-fix",
+      assuranceProfile: "baseline",
+      riskTriggers: ["bugfix", "root-cause-proven", "bounded-patch"],
+      intakeDecision: { routingPolicyVersion: "two-axis-v1", route: "C", confidence: "high", inferredAnswers: ["Bugfix."], executionApproved: true, unresolvedQuestions: [] },
+    }));
+    expectPass(check(dir, "precode-review"), "quick-fix");
+
+    const legacy = baseRouteBRun({ assuranceProfile: "baseline", riskTriggers: [] });
+    delete legacy.intakeDecision;
+    write(dir, "docs/ai/ACEF_ACTIVE_RUN.json", legacy);
+    expectPass(check(dir, "precode-review"), "legacy lightweight without intakeDecision");
+
+    write(dir, "docs/ai/ACEF_ACTIVE_RUN.json", baseRouteBRun({
+      workflowId: "full-bmad",
+      riskTriggers: ["new-contract", "payment"],
+      intakeDecision: { routingPolicyVersion: "two-axis-v1", route: "B", confidence: "high", inferredAnswers: ["Full BMAD."], briefApproved: true, executionApproved: true, unresolvedQuestions: [] },
+    }));
+    const fullRes = check(dir, "precode-review");
+    expectPass(fullRes, "full-bmad");
+    assert.match(fullRes.out, /Architecture Conformance Gate/);
+  }
+
+  // 3. High-risk Route B in development: Astra's states + all edge cases
+  {
+    const { dir, head } = makeRepo("high-risk");
+    write(dir, "docs/ai/ACEF_ACTIVE_RUN.json", baseRouteBRun());
+    writeScope(dir);
+    write(dir, "docs/ai/ACEF_SPEC_READINESS.json", specReadinessPass(head, ["payment"]));
+    writePreflight(dir);
+    writeReports(dir);
+
+    // Missing ACEF_SPECIFY.md
+    expectPass(check(dir, "spec-readiness"), "product spec-readiness stays PASS");
+    expectFail(check(dir, "precode-review"), "missing specify", /Missing pre-code review record/);
+    expectFail(check(dir, "lane-selection"), "missing specify lane-selection", /Missing pre-code review record/);
+    expectFail(check(dir, "precommit-gate"), "missing specify precommit", /precode-review/);
+    const nMissing = next(dir, ["--role", "developer"]);
+    assert.equal(nMissing.status, 2);
+    assert.equal(nMissing.json.status, "blocked");
+    assert.equal(nMissing.json.allowed.can_write, false);
+    assert.equal(nMissing.json.active_state.next_allowed_action, null);
+    assert.ok(nMissing.json.blockers.some((b) => b.includes("precode-review:")));
+
+    // ATDD phase is also blocked
+    write(dir, "docs/ai/ACEF_ACTIVE_RUN.json", baseRouteBRun({ activePhase: "atdd" }));
+    expectFail(check(dir, "precode-review"), "atdd missing specify", /Missing pre-code review record/);
+    write(dir, "docs/ai/ACEF_ACTIVE_RUN.json", baseRouteBRun({ activePhase: "development" }));
+
+    // Astra's 4 states
+    for (const state of ["NOT RUN", "BLOCKED", "PENDING", "REVISE"]) {
+      write(dir, "docs/ai/ACEF_SPECIFY.md", `# Route B\nPre-code review: ${state}\n- Review B verdict: ${state}\n- EGM Stage 9: NOT RUN\n- Human readiness decision: pending\nReady for implementation: no\n`);
+      expectFail(check(dir, "precode-review"), `state ${state}`);
+      expectFail(check(dir, "lane-selection"), `state ${state} lane-selection`);
+      const nState = next(dir, ["--role", "developer"]);
+      assert.equal(nState.json.status, "blocked", `acef-next should block ${state}`);
+      assert.equal(nState.json.allowed.can_write, false);
+      assert.equal(nState.json.active_state.next_allowed_action, null);
+    }
+
+    // Fenced code block fake READY must be ignored
+    write(dir, "docs/ai/ACEF_SPECIFY.md", `# Route B\n\`\`\`md\n${validHighRiskSpecify()}\`\`\`\n`);
+    expectFail(check(dir, "precode-review"), "fenced READY ignored", /missing a 'Pre-code review:' record/);
+
+    // Template placeholders rejected
+    write(dir, "docs/ai/ACEF_SPECIFY.md", validHighRiskSpecify({ human: "approved (<date>)" }));
+    expectFail(check(dir, "precode-review"), "placeholder date", /Human readiness decision invalid/);
+    write(dir, "docs/ai/ACEF_SPECIFY.md", validHighRiskSpecify({ status: "READY | REVISE" }));
+    expectFail(check(dir, "precode-review"), "placeholder status", /Pre-code review status invalid/);
+    write(dir, "docs/ai/ACEF_SPECIFY.md", validHighRiskSpecify({ reports: "<path(s)>" }));
+    expectFail(check(dir, "precode-review"), "placeholder reports", /template placeholder/);
+
+    // Human readiness pending when reviews are otherwise READY
+    write(dir, "docs/ai/ACEF_SPECIFY.md", validHighRiskSpecify({ human: "pending" }));
+    expectFail(check(dir, "precode-review"), "human pending", /Human readiness decision is pending/);
+
+    // Ready for implementation: no in development
+    write(dir, "docs/ai/ACEF_SPECIFY.md", validHighRiskSpecify({ ready: "no" }));
+    expectFail(check(dir, "precode-review"), "ready no in dev", /Ready for implementation is no/);
+
+    // High-risk requires parallel EGM mode
+    write(dir, "docs/ai/ACEF_SPECIFY.md", validHighRiskSpecify({ mode: "review-b", egm: "n/a", egmRuntime: null, reports: "docs/ai/reports/review-b.md" }));
+    expectFail(check(dir, "precode-review"), "high-risk review-b only", /EGM Stage 9 invalid/);
+
+    // High-risk EGM NOT RUN fails with approved, passes with risk-accepted
+    write(dir, "docs/ai/ACEF_SPECIFY.md", validHighRiskSpecify({ status: "NOT RUN", egm: "NOT RUN", egmRuntime: null, reports: "docs/ai/reports/review-b.md", human: "approved (2026-12-18)" }));
+    expectFail(check(dir, "precode-review"), "egm not run approved", /explicit human risk-accepted/);
+    write(dir, "docs/ai/ACEF_SPECIFY.md", validHighRiskSpecify({ status: "NOT RUN", egm: "NOT RUN", egmRuntime: null, reports: "docs/ai/reports/review-b.md", human: "risk-accepted (EGM not installed on runner; Review B clean)" }));
+    expectPass(check(dir, "precode-review"), "egm not run risk-accepted");
+
+    // No subagent tool: both NOT RUN fails with approved, passes with risk-accepted
+    write(dir, "docs/ai/ACEF_SPECIFY.md", validHighRiskSpecify({ status: "NOT RUN", mode: null, reviewB: "NOT RUN", egm: "NOT RUN", egmRuntime: null, isolation: null, rounds: null, reports: null, blockers: null, human: "approved (2026-12-18)" }));
+    expectFail(check(dir, "precode-review"), "no subagent approved", /explicit human risk-accepted/);
+    write(dir, "docs/ai/ACEF_SPECIFY.md", validHighRiskSpecify({ status: "NOT RUN", mode: null, reviewB: "NOT RUN", egm: "NOT RUN", egmRuntime: null, isolation: null, rounds: null, reports: null, blockers: null, human: "risk-accepted (harness has no subagent tool; human reviewed plan)" }));
+    expectPass(check(dir, "precode-review"), "no subagent risk-accepted");
+
+    // In-context self-review rejected
+    write(dir, "docs/ai/ACEF_SPECIFY.md", validHighRiskSpecify({ isolation: "in-context" }));
+    expectFail(check(dir, "precode-review"), "in-context isolation", /self-review does not satisfy/);
+
+    // Re-check rounds > 1 rejected even with risk-accepted
+    write(dir, "docs/ai/ACEF_SPECIFY.md", validHighRiskSpecify({ rounds: "2 (max 1)", human: "risk-accepted (tried extra round)" }));
+    expectFail(check(dir, "precode-review"), "rounds > 1", /exceeds hard cap of 1/);
+
+    // Auto-approved EGM internal gate rejected
+    write(dir, "docs/ai/ACEF_SPECIFY.md", validHighRiskSpecify({ egm: "written (internal gate APPROVED)" }));
+    expectFail(check(dir, "precode-review"), "egm auto-approved", /must remain PENDING/);
+
+    // Missing / incomplete EGM preflight provenance rejected
+    writePreflight(dir, "- EGM Stage 9: google/elephant-goldfish-model@8c29f56");
+    write(dir, "docs/ai/ACEF_SPECIFY.md", validHighRiskSpecify());
+    expectFail(check(dir, "precode-review"), "preflight missing local path", /ACEF_PREFLIGHT\.md must record both/);
+    writePreflight(dir, "- EGM Stage 9: /opt/egm-runtime (unpinned)");
+    expectFail(check(dir, "precode-review"), "preflight missing commit", /ACEF_PREFLIGHT\.md must record both/);
+    fs.rmSync(path.join(dir, "docs/ai/ACEF_PREFLIGHT.md"));
+    expectFail(check(dir, "precode-review"), "preflight missing", /ACEF_PREFLIGHT\.md is missing/);
+    writePreflight(dir);
+
+    // Duplicate or missing report paths rejected
+    write(dir, "docs/ai/ACEF_SPECIFY.md", validHighRiskSpecify({ reports: "docs/ai/reports/review-b.md, docs/ai/reports/review-b.md" }));
+    expectFail(check(dir, "precode-review"), "duplicate reports", /two distinct existing report paths/);
+    write(dir, "docs/ai/ACEF_SPECIFY.md", validHighRiskSpecify({ reports: "docs/ai/reports/review-b.md, docs/ai/reports/nope.md" }));
+    expectFail(check(dir, "precode-review"), "missing report", /Report path not found/);
+    write(dir, "docs/ai/ACEF_SPECIFY.md", validHighRiskSpecify({ reports: "../outside.md, docs/ai/reports/egm-stage9.md" }));
+    expectFail(check(dir, "precode-review"), "escaping report", /escapes repository root/);
+
+    // Contradictory READY with unresolved blocker rejected; honest BLOCKED + risk-accepted passes
+    write(dir, "docs/ai/ACEF_SPECIFY.md", validHighRiskSpecify({ blockers: "BLK-4" }));
+    expectFail(check(dir, "precode-review"), "READY with BLK-4", /cannot be READY while unresolved/);
+    write(dir, "docs/ai/ACEF_SPECIFY.md", validHighRiskSpecify({ status: "BLOCKED", reviewB: "BLOCKED", blockers: "BLK-4", human: "risk-accepted (accepted BLK-4 for pilot with follow-up PR)" }));
+    expectPass(check(dir, "precode-review"), "BLOCKED with BLK-4 risk-accepted");
+
+    // Full valid high-risk pass (including EGM internal gate PENDING + `and` separator)
+    write(dir, "docs/ai/ACEF_SPECIFY.md", validHighRiskSpecify({ reports: "`docs/ai/reports/review-b.md` and `docs/ai/reports/egm-stage9.md`" }));
+    expectPass(check(dir, "precode-review"), "valid high-risk");
+    expectPass(check(dir, "lane-selection"), "valid high-risk lane-selection");
+    expectPass(check(dir, "precommit-gate"), "valid high-risk precommit");
+    const nReady = next(dir, ["--role", "developer"]);
+    assert.equal(nReady.status, 0, `acef-next expected ready: ${nReady.out}`);
+    assert.equal(nReady.json.status, "ready");
+    assert.equal(nReady.json.allowed.can_write, true);
+    assert.equal(nReady.json.active_state.next_allowed_action, "implement_to_green");
+  }
+
+  // 4. Planning phase stays open until Ready for implementation: yes
+  {
+    const { dir, head } = makeRepo("planning");
+    write(dir, "docs/ai/ACEF_CURRENT_CONTEXT.md", [
+      "source_ledger: docs/ai/ACEF_DELIVERY_LEDGER.md",
+      "active_story: Add billing workflow",
+      "active_phase: planning",
+      "last_passed_gate: none",
+      "",
+      "## Current Work",
+      "Add billing workflow",
+      "",
+    ].join("\n"));
+    write(dir, "docs/ai/ACEF_ACTIVE_RUN.json", baseRouteBRun({ activePhase: "planning", workerRole: "planner" }));
+    writeScope(dir, { phase: "planning" });
+    write(dir, "docs/ai/ACEF_SPEC_READINESS.json", specReadinessPass(head, ["payment"]));
+
+    expectPass(check(dir, "precode-review"), "planning no specify");
+    expectPass(check(dir, "lane-selection"), "planning no specify lane-selection");
+    const nPlan = next(dir, ["--role", "planner"]);
+    assert.equal(nPlan.status, 0, `acef-next planning should be ready: ${nPlan.out}`);
+    assert.equal(nPlan.json.status, "ready");
+
+    write(dir, "docs/ai/ACEF_SPECIFY.md", validHighRiskSpecify({ status: "BLOCKED", reviewB: "BLOCKED", human: "pending", ready: "no" }));
+    expectPass(check(dir, "precode-review"), "planning BLOCKED ready no");
+    expectPass(check(dir, "lane-selection"), "planning BLOCKED ready no lane-selection");
+
+    write(dir, "docs/ai/ACEF_SPECIFY.md", validHighRiskSpecify({ status: "BLOCKED", reviewB: "BLOCKED", human: "pending", ready: "yes" }));
+    expectFail(check(dir, "precode-review"), "planning BLOCKED ready yes", /Human readiness decision is pending/);
+    const nBadPlan = next(dir, ["--role", "planner"]);
+    assert.equal(nBadPlan.json.status, "blocked");
+    assert.equal(nBadPlan.json.allowed.can_write, false);
+  }
+
+  // 5. Standard / medium-risk Route B + specReadiness riskFlags escalation
+  {
+    const { dir, head } = makeRepo("standard");
+    writeReports(dir);
+    write(dir, "docs/ai/ACEF_ACTIVE_RUN.json", baseRouteBRun({
+      assuranceProfile: "baseline",
+      riskTriggers: ["feature", "reporting"],
+    }));
+    write(dir, "docs/ai/ACEF_SPEC_READINESS.json", specReadinessPass(head, ["reporting"]));
+    write(dir, "docs/ai/ACEF_SPECIFY.md", validHighRiskSpecify({
+      mode: "review-b",
+      egm: "n/a",
+      egmRuntime: null,
+      isolation: "transcript-audited",
+      rounds: "0 (max 1)",
+      reports: "docs/ai/reports/review-b.md",
+      style: "n/a",
+    }));
+    expectPass(check(dir, "precode-review"), "standard review-b");
+    expectPass(check(dir, "lane-selection"), "standard review-b lane-selection");
+
+    // specReadiness riskFlag "pii" forces high-risk
+    write(dir, "docs/ai/ACEF_SPEC_READINESS.json", specReadinessPass(head, ["pii"]));
+    expectFail(check(dir, "precode-review"), "pii riskFlag forces high-risk", /high-risk Route B/);
+  }
+
+  // 6. Standalone --spec & --high-risk without ACEF_ACTIVE_RUN.json
+  {
+    const { dir } = makeRepo("standalone");
+    writeReports(dir);
+    write(dir, "out/plan.md", validHighRiskSpecify({
+      mode: "review-b",
+      egm: "n/a",
+      egmRuntime: null,
+      reports: "docs/ai/reports/review-b.md",
+      style: "n/a",
+    }));
+    expectPass(check(dir, "precode-review", ["--spec", "out/plan.md"]), "standalone standard");
+    expectFail(check(dir, "precode-review", ["--spec", "out/plan.md", "--high-risk"]), "standalone high-risk", /high-risk Route B/);
+    expectFail(check(dir, "precode-review", ["--spec", "out/missing.md"]), "standalone missing", /Missing pre-code review record/);
+  }
+
+  // 7. Completed run dispositions (REPLAN passes, PASS fails when missing)
+  {
+    const { dir } = makeRepo("completed");
+    write(dir, "docs/ai/ACEF_ACTIVE_RUN.json", baseRouteBRun({
+      status: "complete",
+      activePhase: "closeout",
+      terminalDisposition: "REPLAN",
+    }));
+    expectPass(check(dir, "precode-review"), "complete REPLAN skipped");
+
+    write(dir, "docs/ai/ACEF_ACTIVE_RUN.json", baseRouteBRun({
+      status: "complete",
+      activePhase: "closeout",
+      terminalDisposition: "PASS",
+    }));
+    expectFail(check(dir, "precode-review"), "complete PASS requires review", /Missing pre-code review record/);
+  }
+
+  console.log("acef-precode-review tests passed");
+} finally {
+  fs.rmSync(tmpRoot, { recursive: true, force: true });
+}

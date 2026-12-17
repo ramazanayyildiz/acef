@@ -1,0 +1,70 @@
+{
+  "capabilityId": "precode-goldfish-review",
+  "requestedIntent": "Require an independent fresh-context Goldfish review (Review B by default; parallel Review B + unmodified EGM Stage 9 for high-risk work) on non-Full Route B / acef-specify plans before implementation, with mechanical validator and acef-next enforcement.",
+  "status": "enforced",
+  "requiredLayers": [
+    "docs",
+    "validator",
+    "workflow",
+    "tests",
+    "installer"
+  ],
+  "implementedLayers": {
+    "docs": [
+      "skills/acef-specify/SKILL.md",
+      "skills/acef-specify/references/precode-goldfish-review.md",
+      "skills/acef/references/ACEF_BROWNFIELD_ROUTES.md",
+      "method/DELIVERY_RULES.md",
+      "method/RULE_ENFORCEMENT_MAP.md"
+    ],
+    "validator": [
+      "scripts/acef-process-validator#checkPrecodeReview",
+      "scripts/acef-process-validator#checkLaneSelection",
+      "scripts/acef-process-validator#checkPrecommitGate"
+    ],
+    "workflow": [
+      "scripts/acef-next#precodeReviewResults"
+    ],
+    "tests": [
+      "scripts/test-acef-precode-review",
+      "scripts/test-install-acef-skills"
+    ],
+    "installer": [
+      "scripts/install-acef-skills",
+      "scripts/install-acef-tools"
+    ]
+  },
+  "limitations": [
+    "Status is enforced, not yet proven: end-to-end autonomous execution against a real multi-repo task plus synthetic fail-closed probes (EGM missing, no subagent tool, Slice lane bypass) is scheduled as the next verification step.",
+    "The validator enforces the structured record in docs/ai/ACEF_SPECIFY.md (or --spec), report file existence, pinned EGM commit provenance in docs/ai/ACEF_PREFLIGHT.md, and human readiness decision; it does not independently inspect reviewer subagent transcripts.",
+    "spec-readiness remains focused on pre-planning product readiness (docs/ai/ACEF_SPEC_READINESS.json); precode-review enforces the post-plan Goldfish gate before implementation while leaving planning phases open.",
+    "Target repositories must refresh installed ACEF tools and skills before receiving the new gate behavior."
+  ],
+  "evidence": [
+    {
+      "layer": "docs",
+      "ref": "skills/acef-specify/references/precode-goldfish-review.md"
+    },
+    {
+      "layer": "validator",
+      "ref": "scripts/acef-process-validator#checkPrecodeReview"
+    },
+    {
+      "layer": "validator",
+      "ref": "scripts/acef-process-validator#checkLaneSelection"
+    },
+    {
+      "layer": "workflow",
+      "ref": "scripts/acef-next#precodeReviewResults"
+    },
+    {
+      "layer": "tests",
+      "ref": "scripts/test-acef-precode-review"
+    },
+    {
+      "layer": "installer",
+      "ref": "scripts/install-acef-skills"
+    }
+  ],
+  "createdAt": "2026-12-18"
+}

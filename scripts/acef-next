@@ -159,6 +159,15 @@ function dispatchReadinessResults(repo, activeRun) {
   }
 }
 
+function precodeReviewResults(repo, activeRun) {
+  if (!activeRun || activeRun.status !== "active" || activeRun.workflowId === "full-bmad") return [];
+  try {
+    return evaluateProcessChecks(repo, ["precode-review"]);
+  } catch (error) {
+    return [{ name: "precode-review", ok: false, message: error.message }];
+  }
+}
+
 function buildDirectNext(repo, authorization) {
   const run = authorization.directRun;
   const active = authorization.ok && run?.status === "active";
@@ -235,7 +244,12 @@ function buildNext(repo, roleOverride) {
   if (activeRun.record) blockers.push(...objectiveFailures(repo, activeRun.record));
   const dispatchReadiness = dispatchReadinessResults(repo, activeRun.record);
   for (const item of dispatchReadiness.filter((entry) => !entry.ok)) {
-    if (!blockers.includes(item.message)) blockers.push(`${item.name}: ${item.message}`);
+    const formatted = `${item.name}: ${item.message}`;
+    if (!blockers.includes(formatted) && !blockers.includes(item.message)) blockers.push(formatted);
+  }
+  for (const item of precodeReviewResults(repo, activeRun.record).filter((entry) => !entry.ok)) {
+    const formatted = `${item.name}: ${item.message}`;
+    if (!blockers.includes(formatted) && !blockers.includes(item.message)) blockers.push(formatted);
   }
   const objective = activeRun.record?.objectiveId ? loadObjective(repo, activeRun.record.objectiveId) : null;
 

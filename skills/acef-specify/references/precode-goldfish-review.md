@@ -103,6 +103,11 @@ decision or typed risk acceptance. Do not start a second re-check loop. Unrelate
 
 ## 5. Minimum Record in `acef-specify` Output
 
+Default file: `docs/ai/ACEF_SPECIFY.md`. Validated mechanically by
+`.acef/bin/acef-process-validator --check precode-review` (optional `--spec <path>` and `--high-risk` for standalone
+plans) and enforced before implementation by `lane-selection`, `lane-closeout`, `precommit-gate`, and `acef-next`
+(planning phases stay open until `Ready for implementation: yes` or an implementation phase starts).
+
 ```md
 Pre-code review: READY | REVISE | BLOCKED | PENDING | NOT RUN
 - Mode: review-b | review-b+egm-stage9-parallel
