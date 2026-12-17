@@ -59,8 +59,11 @@ ask for an explicit non-BMAD lightweight exception; do not generate a BMAD-like 
    - **Default (standard/medium-risk Route B):** 1 fresh-context reviewer (**Review B**), given only the frozen plan,
      original request, and repository code (plus maps if used) — no planning conversation, defense, or prior scores.
    - **High-risk Route B (payment/money, PII, security/auth, or major data-model/migration):** run **Review B** and
-     unmodified **EGM Stage 9** in parallel, blind to each other, keeping `egm-style` findings separate from technical
-     blockers and leaving any Stage 9 human gate `PENDING`.
+     unmodified **EGM Stage 9** (`google/elephant-goldfish-model@8c29f56`, path/commit recorded in
+     `docs/ai/ACEF_PREFLIGHT.md`) in parallel, blind to each other, keeping `egm-style` findings separate from
+     technical blockers. Leave EGM's internal Stage 9 checkpoint `PENDING`; the human owner makes the single readiness
+     decision once in this ACEF record. If EGM is unavailable, record `EGM Stage 9: NOT RUN` and proceed only with
+     explicit human-owner risk acceptance.
    - **Loop cap:** after addressing findings (or recording a reasoned objection), Goldfish re-checks **blockers only,
      at most once** (max 1 re-check round). Escalate any remaining blocker to the human owner.
    - Record the enforced isolation class (`tool-confined` or `transcript-audited`). If no fresh-context reviewer can
@@ -98,7 +101,7 @@ Design summary:
 Planning breakdown:
 Traceability:
 Open decisions:
-Pre-code review: PASS | REVISE | PENDING | NOT RUN (mode, isolation, report path, unresolved blockers)
+Pre-code review: READY | REVISE | BLOCKED | PENDING | NOT RUN (mode, per-reviewer verdicts, isolation, report path, unresolved blockers)
 Ready for implementation: yes/no
 ```
 
@@ -107,7 +110,9 @@ Ready for implementation: yes/no
 - Do not turn small feature work into ceremony.
 - Do not overwrite BMAD/Kiro artifacts without approval.
 - Do not proceed to implementation if scope, AC, or affected modules are unclear.
-- Do not mark `Ready for implementation: yes` before the pre-code fresh-context review passes with no unresolved
-  blockers, unless the human owner records an explicit risk-acceptance exception.
+- Do not mark `Ready for implementation: yes` while unresolved technical blockers remain or while the pre-code
+  fresh-context review is `REVISE`, `BLOCKED`, `PENDING`, or `NOT RUN`, unless the human owner records an explicit
+  risk-acceptance exception (note: EGM's internal Stage 9 gate staying `PENDING` does not block `yes` once technical
+  blockers are cleared and the human owner signs off in this ACEF record).
 - Do not treat route classification as permission to run the large-feature lane. Capability preflight must pass first.
 - Do not treat trace IDs as bureaucracy; use them only to preserve requirement → story/scenario → task/test linkage.

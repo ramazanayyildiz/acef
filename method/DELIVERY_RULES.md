@@ -96,15 +96,19 @@ non-Full Guarded exception with typed human approval.
 **Pre-code fresh-context review (Goldfish gate) for `acef-specify` / Route B.** Before a Route B plan produced or
 normalized by `acef-specify` (including non-Full lightweight exceptions) enters implementation, an independent
 fresh-context reviewer without the planning conversation must verify the frozen plan against the original request and
-actual code (`skills/acef-specify/references/precode-goldfish-review.md`). Default: 1-agent **Review B** (end-to-end
-success, failure, and recovery/abuse trace; first-test disproof; cross-repo contracts). High-risk additive overlay
-(payment/money, PII, security/auth, or major data-model/migration): run unmodified **EGM Stage 9** in parallel with
-Review B, blind to each other, keeping `egm-style` findings separate from technical blockers and leaving any Stage 9
-human gate `PENDING` (never auto-approved). Hard loop cap: at most **1** blocker-only re-check round; unresolved
-blockers escalate to the human owner. Record the isolation class (`tool-confined` or `transcript-audited`), or
-`NOT RUN` if no fresh-context reviewer is available (an in-context self-review does not satisfy the gate). In Full BMAD,
-do not stack EGM on top of the existing independent architecture gate. The `Slice lane` for small single-repo work is
-unchanged. *(Adopted from the 2026-12-17 `n=1` multi-repo trial; revisit defaults after the first two real features.)*
+actual code (`skills/acef-specify/references/precode-goldfish-review.md`). Default: 1-agent **Review B** (using the
+tested verbatim method: trace success, a failure, and recovery; try to disprove the first test; identify contradictory
+or missing contracts). High-risk additive overlay (payment/money, PII, security/auth, or major data-model/migration):
+run unmodified **EGM Stage 9** (`google/elephant-goldfish-model@8c29f56`, local path and commit recorded in
+`docs/ai/ACEF_PREFLIGHT.md`) in parallel with Review B, blind to each other, keeping `egm-style` findings separate from
+technical blockers. EGM's internal Stage 9 checkpoint stays `PENDING` (never auto-approved); the human owner records
+the single readiness decision once in the ACEF `acef-specify` record based on blocker status. If EGM is not installed
+or cannot resolve, record `EGM Stage 9: NOT RUN` and proceed only with explicit human-owner risk acceptance. Hard loop
+cap: at most **1** blocker-only re-check round; unresolved blockers escalate to the human owner. Record the isolation
+class (`tool-confined` or `transcript-audited`), or `NOT RUN` if no fresh-context reviewer is available (an in-context
+self-review does not satisfy the gate). In Full BMAD the existing Architecture Conformance Gate is the Goldfish gate;
+do not add Review B or EGM on top of it. The `Slice lane` for small single-repo work is unchanged. *(Adopted from the
+2026-12-17 `n=1` multi-repo trial; revisit defaults after the first two real features.)*
 
 Before any admitted ACEF lane executes, the conductor must write/update the preflight artifact described in `OPERATING_MODEL.md`.
 No preflight artifact with `PASS` means no planning, implementation, test generation, release, or done-state change.
