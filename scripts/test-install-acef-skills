@@ -22,6 +22,7 @@ try {
     "acef",
     "acef-adapter",
     "acef-router",
+    "acef-specify",
     "acef-test-bootstrap",
     "map-codebase",
     "spec-readiness",
@@ -31,6 +32,9 @@ try {
     const routerSkillPath = path.join(tmp, ...toolDir, "acef-router", "SKILL.md");
     assert.ok(fs.existsSync(acefSkillPath));
     assert.ok(fs.existsSync(routerSkillPath));
+    const specify = path.join(tmp, ...toolDir, "acef-specify");
+    assert.ok(fs.existsSync(path.join(specify, "SKILL.md")));
+    assert.ok(fs.existsSync(path.join(specify, "references", "precode-goldfish-review.md")));
     assert.match(fs.readFileSync(acefSkillPath, "utf8"), /ACEF admission short-circuit/);
     assert.match(fs.readFileSync(routerSkillPath, "utf8"), /outside ACEF/);
     assert.ok(fs.existsSync(path.join(tmp, ...toolDir, "spec-readiness", "SKILL.md")));

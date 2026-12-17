@@ -10,6 +10,7 @@ const defaultSkills = [
   "acef",
   "acef-adapter",
   "acef-router",
+  "acef-specify",
   "acef-test-bootstrap",
   "map-codebase",
   "spec-readiness",
@@ -33,7 +34,7 @@ function usage() {
 
 Installs ACEF skills repo-locally. Defaults:
   --tool all
-  --skill acef acef-adapter acef-router acef-test-bootstrap map-codebase
+  --skill acef acef-adapter acef-router acef-specify acef-test-bootstrap map-codebase spec-readiness
 
 Examples:
   scripts/install-acef-skills --repo /path/to/repo
