@@ -93,8 +93,10 @@ Tasks should include dependencies and test strategy when non-trivial.
 
 ## Output
 
-Write the normalized `acef-specify` record to `docs/ai/ACEF_SPECIFY.md` by default (verify with
-`.acef/bin/acef-process-validator --check precode-review`, or `--spec <path>` for a standalone plan file; also enforced
+Write the normalized `acef-specify` record to `docs/ai/ACEF_SPECIFY.md` by default, binding the `Pre-code review:`
+block to the active `Run ID`, `Story`, and `Reviewed plan SHA-256` (compute with
+`.acef/bin/acef-process-validator --repo . --plan-hash --spec docs/ai/ACEF_SPECIFY.md`). Verify with
+`.acef/bin/acef-process-validator --check precode-review` (or `--spec <path>` for a standalone plan file; also enforced
 by `lane-selection`, `lane-closeout`, `precommit-gate`, and `acef-next` before implementation):
 
 ```md

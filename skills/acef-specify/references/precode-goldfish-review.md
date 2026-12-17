@@ -110,6 +110,9 @@ plans) and enforced before implementation by `lane-selection`, `lane-closeout`, 
 
 ```md
 Pre-code review: READY | REVISE | BLOCKED | PENDING | NOT RUN
+- Run ID: <active runId when an active ACEF run exists>
+- Story: <activeStory when an active ACEF run exists>
+- Reviewed plan SHA-256: <16-64 hex chars from `.acef/bin/acef-process-validator --repo . --plan-hash --spec docs/ai/ACEF_SPECIFY.md`>
 - Mode: review-b | review-b+egm-stage9-parallel
 - Review B verdict: READY | REVISE | BLOCKED | NOT RUN
 - EGM Stage 9: written (internal gate PENDING) | NOT RUN | n/a
@@ -119,5 +122,5 @@ Pre-code review: READY | REVISE | BLOCKED | PENDING | NOT RUN
 - Report path(s): <path(s)>
 - Unresolved technical blockers: none | <IDs escalated to owner>
 - Style/editorial notes (separate, non-blocking): <count or n/a>
-- Human readiness decision: approved (<date>) | risk-accepted (<reason>) | pending
+- Human readiness decision: approved (YYYY-MM-DD) | risk-accepted (<reason>) | pending
 ```
