@@ -23,7 +23,8 @@ Before marking a Route B / `acef-specify` plan ready for implementation, run an 
 - **Upstream source & pinned revision:** `google/elephant-goldfish-model@8c29f56` (local runtime checkout, e.g.
   `egm-runtime`).
 - **Preflight requirement:** Whenever EGM Stage 9 is required, record its resolved local path and verified commit SHA
-  in `docs/ai/ACEF_PREFLIGHT.md` before starting the review.
+  in `docs/ai/ACEF_PREFLIGHT.md` before starting the review using one exact line, e.g.:
+  `- EGM runtime: google/elephant-goldfish-model@8c29f56 (<resolved local path, e.g. /path/to/egm-runtime or ./egm>)`.
 - **Fail closed if absent:** If EGM is not installed or its path/commit does not resolve, record
   `EGM Stage 9: NOT RUN` (do **not** silently skip it). Run Review B as usual; the high-risk item may proceed to
   implementation **only** with a recorded, explicit human-owner risk acceptance.
@@ -54,6 +55,11 @@ parallel reviewer's output.
 Record the **isolation class** actually enforced:
 - `tool-confined` — file/search tools restricted to the read-only review directory (preferred), or
 - `transcript-audited` — instruction-based isolation verified by scanning every recorded tool call.
+
+**Preflight declaration:** Because a sandboxed conductor cannot inspect its own harness confinement, the launcher must
+declare the enforced isolation class in `docs/ai/ACEF_PREFLIGHT.md` (e.g. `- Reviewer isolation: tool-confined`). Read
+that declared value from `ACEF_PREFLIGHT.md` when filling `Isolation:`; if it is absent and you cannot audit reviewer
+transcripts, record `unverified` (do **not** guess `tool-confined` or `transcript-audited`).
 
 If no fresh-context subagent/process is available in the current harness, **stop and record `Pre-code review: NOT RUN`**.
 An in-context self-review is **not** a Goldfish review.
@@ -107,6 +113,17 @@ Default file: `docs/ai/ACEF_SPECIFY.md`. Validated mechanically by
 `.acef/bin/acef-process-validator --check precode-review` (optional `--spec <path>` and `--high-risk` for standalone
 plans) and enforced before implementation by `lane-selection`, `lane-closeout`, `precommit-gate`, and `acef-next`
 (planning phases stay open until `Ready for implementation: yes` or an implementation phase starts).
+
+**Format rules (for deterministic validation):**
+- Keep every field on a **single line** starting with the **exact token** (no commentary, no `→` progression like
+  `REVISE → READY`, no multi-line wrapping). Put explanations in a separate note section **above** `Pre-code review:`.
+- For `Pre-code review` and `Review B verdict`, record the **final** verdict after any re-check.
+- For `Report path(s)`, use a single comma-separated line (or an indented `- ` sub-list directly beneath it). When a
+  re-check occurred (`Re-check rounds used: 1`), list the re-check report **after** the initial report (and end the
+  re-check report with its own `Verdict: READY|REVISE|BLOCKED` line).
+- For `Unresolved technical blockers`, write `none` or comma-separated IDs (e.g. `BLK-1, BLK-4`).
+- For `EGM Stage 9`, keep the exact phrase `written (internal gate PENDING)` when EGM ran, and include
+  `Stage 9 gate: PENDING` in the EGM report.
 
 ```md
 Pre-code review: READY | REVISE | BLOCKED | PENDING | NOT RUN

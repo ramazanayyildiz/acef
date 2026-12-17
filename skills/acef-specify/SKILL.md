@@ -66,8 +66,10 @@ ask for an explicit non-BMAD lightweight exception; do not generate a BMAD-like 
      explicit human-owner risk acceptance.
    - **Loop cap:** after addressing findings (or recording a reasoned objection), Goldfish re-checks **blockers only,
      at most once** (max 1 re-check round). Escalate any remaining blocker to the human owner.
-   - Record the enforced isolation class (`tool-confined` or `transcript-audited`). If no fresh-context reviewer can
-     run, record `Pre-code review: NOT RUN` — never treat an in-context self-review as a pass.
+   - Record the enforced isolation class (`tool-confined` or `transcript-audited`) as declared by the launcher in
+     `docs/ai/ACEF_PREFLIGHT.md` (e.g. `- Reviewer isolation: tool-confined`); if undeclared and transcripts cannot be
+     audited, record `unverified`. If no fresh-context reviewer can run, record `Pre-code review: NOT RUN` — never treat
+     an in-context self-review as a pass.
 
 ## Traceability Format
 

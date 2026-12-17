@@ -453,6 +453,96 @@ try {
     assert.equal(nReady.json.status, "ready");
     assert.equal(nReady.json.allowed.can_write, true);
     assert.equal(nReady.json.active_state.next_allowed_action, "implement_to_green");
+
+    // Rehearsal fixes: re-check reports, sub-list reports, bare relative EGM path, progression arrows, checkpoint wording
+    write(dir, "docs/ai/reports/review-b-r0.md", "# Review B r0\nVerdict: REVISE\n");
+    write(dir, "docs/ai/reports/review-b-r1-recheck.md", "# Review B r1\nVerdict: READY\n");
+    write(dir, "docs/ai/ACEF_SPECIFY.md", validHighRiskSpecify({
+      rounds: "1 (max 1)",
+      reviewB: "READY",
+      reports: "`docs/ai/reports/review-b-r0.md`, `docs/ai/reports/review-b-r1-recheck.md`, `docs/ai/reports/egm-stage9.md`",
+    }));
+    expectPass(check(dir, "precode-review"), "recheck r0 REVISE + r1 READY forward");
+    write(dir, "docs/ai/ACEF_SPECIFY.md", validHighRiskSpecify({
+      rounds: "1 (max 1)",
+      reviewB: "READY",
+      reports: "`docs/ai/reports/review-b-r1-recheck.md`, `docs/ai/reports/review-b-r0.md`, `docs/ai/reports/egm-stage9.md`",
+    }));
+    expectPass(check(dir, "precode-review"), "recheck r1 READY + r0 REVISE reverse");
+    write(dir, "docs/ai/ACEF_SPECIFY.md", validHighRiskSpecify({
+      rounds: "0 (max 1)",
+      reviewB: "READY",
+      reports: "`docs/ai/reports/review-b-r0.md`, `docs/ai/reports/review-b-r1-recheck.md`, `docs/ai/reports/egm-stage9.md`",
+    }));
+    expectFail(check(dir, "precode-review"), "round 0 conflicting two Review B reports", /disagrees with plan Review B verdict/);
+    write(dir, "docs/ai/reports/review-b-r1-recheck.md", "# Review B r1\nVerdict: BLOCKED\n");
+    write(dir, "docs/ai/ACEF_SPECIFY.md", validHighRiskSpecify({
+      rounds: "1 (max 1)",
+      reviewB: "READY",
+      reports: "`docs/ai/reports/review-b-r0.md`, `docs/ai/reports/review-b-r1-recheck.md`, `docs/ai/reports/egm-stage9.md`",
+    }));
+    expectFail(check(dir, "precode-review"), "recheck r1 BLOCKED vs plan READY", /disagrees with plan Review B verdict/);
+
+    // Combined re-check wording (`- Review B re-check: **REVISE**`) + EGM `checkpoint: PENDING.`
+    write(dir, "docs/ai/reports/recheck-r1-blockers.md", "# Re-check\n- Review B re-check: **READY** (all resolved).\n");
+    write(dir, "docs/ai/reports/egm-ckpt.md", "# EGM\n- **EGM internal Stage 9 checkpoint: PENDING.**\n");
+    const subListSpec = validHighRiskSpecify({
+      rounds: "1 (max 1)",
+      reports: "",
+    }).replace("- Report path(s): ", "- Report path(s):\n  - `docs/ai/reports/review-b-r0.md`\n  - `docs/ai/reports/recheck-r1-blockers.md`\n  - `docs/ai/reports/egm-ckpt.md`");
+    write(dir, "docs/ai/ACEF_SPECIFY.md", subListSpec);
+    expectPass(check(dir, "precode-review"), "sub-list reports + combined recheck + EGM checkpoint");
+    assert.equal(planHash(dir).out, sha(DEFAULT_BODY), "sub-list reports excluded from plan hash");
+    // Hidden EGM APPROVED inside combined re-check fails
+    write(dir, "docs/ai/reports/recheck-r1-blockers.md", "# Re-check\n- Review B re-check: **READY**\nStage 9 gate: APPROVED\n");
+    expectFail(check(dir, "precode-review"), "hidden EGM APPROVED in combined recheck", /records internal gate as APPROVED/);
+    write(dir, "docs/ai/reports/recheck-r1-blockers.md", "# Re-check\n- Review B re-check: **READY** (all resolved).\n");
+    // Security: indented line under non-report field & fake task inside sub-list still rejected
+    write(dir, "docs/ai/ACEF_SPECIFY.md", subListSpec.replace("- Unresolved technical blockers:", "  - Sneaky task in report list\n- Unresolved technical blockers:"));
+    expectFail(check(dir, "precode-review"), "fake path in report sub-list", /Report path not found/);
+    write(dir, "docs/ai/ACEF_SPECIFY.md", subListSpec.replace("Ready for implementation: yes", "  - Sneaky line under human\nReady for implementation: yes"));
+    expectFail(check(dir, "precode-review"), "indented line under human decision invalidates hash", /Reviewed plan SHA-256 mismatch/);
+    write(dir, "docs/ai/ACEF_SPECIFY.md", subListSpec.replace("- Unresolved technical blockers:", "- Add a weekly export\n- Unresolved technical blockers:"));
+    expectFail(check(dir, "precode-review"), "indent-0 task after sub-list invalidates hash", /Reviewed plan SHA-256 mismatch/);
+
+    // Incomplete r1 must never fall back to an earlier READY
+    write(dir, "docs/ai/reports/prior-r0.md", "Verdict: READY\n");
+    write(dir, "docs/ai/reports/partial-r1.md", "# Review B in progress\n");
+    write(dir, "docs/ai/ACEF_SPECIFY.md", validHighRiskSpecify({
+      rounds: "1 (max 1)",
+      reports: "docs/ai/reports/prior-r0.md, docs/ai/reports/partial-r1.md, docs/ai/reports/egm-stage9.md",
+    }));
+    expectFail(check(dir, "precode-review"), "unfinished final review", /missing a Verdict line/);
+
+    // Bare relative EGM local path in ACEF_PREFLIGHT.md accepted; placeholder inside path, n/a & URL still rejected
+    write(dir, "docs/ai/ACEF_SPECIFY.md", validHighRiskSpecify());
+    writePreflight(dir, "- EGM runtime: google/elephant-goldfish-model@8c29f56, local path `egm/` (subagents egm:egm-<name>).");
+    expectPass(check(dir, "precode-review"), "bare relative egm/ path with unrelated angle-bracket prose");
+    writePreflight(dir, "- EGM runtime: google/elephant-goldfish-model@8c29f56, local path `/opt/<egm>/runtime`");
+    expectFail(check(dir, "precode-review"), "placeholder inside path rejected", /ACEF_PREFLIGHT\.md must record both/);
+    writePreflight(dir, "- EGM runtime: google/elephant-goldfish-model@8c29f56 (n/a)");
+    expectFail(check(dir, "precode-review"), "preflight n/a rejected", /ACEF_PREFLIGHT\.md must record both/);
+    writePreflight(dir, "- EGM runtime: https://github.com/google/elephant-goldfish-model @ 8c29f56");
+    expectFail(check(dir, "precode-review"), "preflight URL only rejected", /ACEF_PREFLIGHT\.md must record both/);
+    writePreflight(dir);
+
+    // Progression arrow rejected with clear message
+    write(dir, "docs/ai/ACEF_SPECIFY.md", validHighRiskSpecify({ reviewB: "REVISE (r0) → READY (r1)" }));
+    expectFail(check(dir, "precode-review"), "progression arrow in review B verdict", /not a progression/);
+
+    // Mode with trailing prose & invalid hyphenated mode
+    write(dir, "docs/ai/ACEF_SPECIFY.md", validHighRiskSpecify({ mode: "review-b+egm-stage9-parallel (required)" }));
+    expectPass(check(dir, "precode-review"), "mode with trailing prose");
+    write(dir, "docs/ai/ACEF_SPECIFY.md", validHighRiskSpecify({ mode: "review-b-invalid" }));
+    expectFail(check(dir, "precode-review"), "invalid hyphenated mode", /Mode invalid/);
+
+    // Isolation with trailing prose & none-enforced when no reviewer ran
+    write(dir, "docs/ai/ACEF_SPECIFY.md", validHighRiskSpecify({ isolation: "tool-confined (declared in ACEF_PREFLIGHT.md)" }));
+    expectPass(check(dir, "precode-review"), "isolation with trailing prose");
+    write(dir, "docs/ai/ACEF_SPECIFY.md", validHighRiskSpecify({ isolation: "instruction-based only" }));
+    expectFail(check(dir, "precode-review"), "instruction-based only rejected", /self-review does not satisfy/);
+    write(dir, "docs/ai/ACEF_SPECIFY.md", validHighRiskSpecify({ status: "NOT RUN", mode: null, reviewB: "NOT RUN", egm: "NOT RUN", egmRuntime: null, isolation: "none enforced, no reviewer ran", rounds: "0", reports: null, blockers: null, human: "risk-accepted (no subagent tool; human reviewed plan)" }));
+    expectPass(check(dir, "precode-review"), "none enforced accepted when no reviewer ran");
   }
 
   // 5. Planning phase stays open until Ready for implementation: yes
