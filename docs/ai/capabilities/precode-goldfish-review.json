@@ -35,7 +35,7 @@
     ]
   },
   "limitations": [
-    "Status is enforced, not yet proven: end-to-end autonomous execution against a real multi-repo task plus synthetic fail-closed probes (EGM missing, no subagent tool, Slice lane bypass) is scheduled as the next verification step.",
+    "Status is enforced, not yet proven: autonomous high-risk and missing-EGM rehearsals plus a no-subagent fail-closed probe passed validation with unaided SHA-256 binding and zero format/preflight errors, while two proofs remain before proven: a live Slice lane bypass (small single-repo task staying inside Slice without running precode-review) and a live human-approved positive path unlocking acef-next into real implementation.",
     "The validator enforces the structured record in docs/ai/ACEF_SPECIFY.md (or --spec) bound to Run ID, Story, and Reviewed plan SHA-256, non-empty report files whose Verdict/internal-gate lines match the plan, valid ISO approval dates, pinned EGM commit provenance in docs/ai/ACEF_PREFLIGHT.md, and human readiness decisions; it does not independently inspect reviewer subagent transcripts.",
     "spec-readiness remains focused on pre-planning product readiness (docs/ai/ACEF_SPEC_READINESS.json); precode-review enforces the post-plan Goldfish gate before implementation while leaving planning phases open.",
     "Target repositories must refresh installed ACEF tools and skills before receiving the new gate behavior."
