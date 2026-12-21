@@ -249,9 +249,7 @@ backlog -> slice file -> own worktree + port + DB    ->  simplify pass (2b)     
    they prove what was scripted, the stage tour looks for what nobody scripted.
 
 4. **Independent review** in a separate session (`templates/slice/review-brief.md` +
-   `templates/slice/review-checklist.md`). The brief carries the slice's filled `Yol:` line (R-5, 2026-11-08):
-   `codex-review.sh` and `review-r2.py brief` refuse a brief without it, and the reviewer checks the route against the
-   diff both ways (checklist A8: over-ceremony is reported like under-ceremony). Verify the claims, not the report. Re-apply every developer mutation and add
+   `templates/slice/review-checklist.md`). Verify the claims, not the report. Re-apply every developer mutation and add
    at least one own mutation when mutations apply (see "Review classes"). When a package view/lang/config key changes, scan the hosts for includes
    (checklist B1). Before the verdict the reviewer confirms the tour's applicability (or its exemption), the report's
    binding to the candidate, the coverage reached and the disposition of every tour finding (3b).
@@ -274,12 +272,13 @@ backlog -> slice file -> own worktree + port + DB    ->  simplify pass (2b)     
    `Review scope: narrow | full — <reason>`. `review-r2.py check` fails a report without it, `full` without a listed
    reason, or a fresh session without the note; it warns on a full-suite run inside a review round. Neither scope runs
    the full suite (Test budget).
-   **Round caps** (owner decisions 2026-10-25 and 2026-11-08, R-6): after a second REVISE the coordinator stops
+   **Round caps** (owner decisions 2026-10-25, 2026-11-08 and 2026-12-21, R-6): after a second REVISE the coordinator stops
    patching and re-rules — redesign, split or narrow; "keep patching" is not a ruling, and a reviewer's suggested fix is
    a hypothesis, not a specification. `review-r2.py brief` refuses a round-3 brief unless it records that re-ruling
    (`--re-ruling`) and tags the blocking finding money-loss, data-loss or permission-break (`--blocking`); everything
-   else becomes a backlog row. Round 4 and later also need the owner's word (`--owner-word`). `review-r2.py check`
-   fails a round-3+ report without these lines. Code that stays switched off until the owner enables it (dormant) is
+   else becomes a backlog row. Round 4 and later need the same two lines, ruled fresh for that round, and do not wait
+   for the owner: the coordinator rules and reports to the owner afterwards. `review-r2.py check` fails a round-3+
+   report without these lines. Code that stays switched off until the owner enables it (dormant) is
    held to the HAFİF bar; its findings go to the backlog. An unmet committed acceptance item never becomes PASS silently, in any round: it is fixed, or
    the owner explicitly agrees the scope change (split, narrow) and the slice records it.
 6. **Closing note** (`templates/slice/closing-note.md`): verdict, commits, durations, REVISE rounds, escaped defect,

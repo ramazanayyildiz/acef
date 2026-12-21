@@ -15,7 +15,10 @@ const {
   MODEL_ID_SOURCE,
   REVIEW_ROLES,
 } = require("./lib/acef-model-routing");
-const { formatViolations, loadReviewFloors, policyFloorViolations, validateReviewFloors } = require("./lib/acef-review-floors");
+const {
+  dispatchModelMatches, formatViolations, loadReviewFloors, policyFloorViolations, rankShortfall, recordModelArgument,
+  recordedModelProblem, validateReviewFloors,
+} = require("./lib/acef-review-floors");
 
 const repoRoot = path.resolve(__dirname, "..");
 const loaded = loadModelRoutingPolicy(repoRoot);
@@ -91,9 +94,9 @@ const assert = require("node:assert/strict");
     atdd: ["claude-sonnet-5-5", "class"],
     development: ["claude-sonnet-5-5", "class"],
     "code-review": ["claude-sonnet-5-5", "class"],
-    "patch-assurance": ["claude-opus-5-5", "role"],
-    "process-judge": ["claude-opus-5-5", "role"],
-    "epic-process-judge": ["claude-opus-5-5", "role"],
+    "patch-assurance": ["opus", "role"],
+    "process-judge": ["opus", "role"],
+    "epic-process-judge": ["opus", "role"],
   };
   for (const [role, [model, source]] of Object.entries(expected)) {
     const runtime = resolveRoleRuntime(loaded.record, role, "anthropic");
@@ -103,8 +106,8 @@ const assert = require("node:assert/strict");
       `anthropic ${role} effort still follows the role tier`);
   }
   // Aliases resolve before the per-role lookup.
-  assert.equal(resolveActorRuntime(loaded.record, "test-reviewer", "", "anthropic").model, "claude-opus-5-5");
-  assert.equal(resolveActorRuntime(loaded.record, "story-judge", "", "anthropic").model, "claude-opus-5-5");
+  assert.equal(resolveActorRuntime(loaded.record, "test-reviewer", "", "anthropic").model, "opus");
+  assert.equal(resolveActorRuntime(loaded.record, "story-judge", "", "anthropic").model, "opus");
   assert.equal(resolveActorRuntime(loaded.record, "developer", "development", "anthropic").model, "claude-sonnet-5-5");
   // OpenAI keeps one model for every role and has no per-role default.
   assert.equal(loaded.record.providers.openai.roleModels, undefined, "openai must not ship a roleModels default");
@@ -127,7 +130,7 @@ const assert = require("node:assert/strict");
   const runRole = resolveRoleRuntime(policy, "atdd", selection);
   assert.deepEqual([runRole.model, runRole.modelSource, runRole.provider], ["run-atdd-model", "run-override", "anthropic"]);
   assert.equal(resolveRoleRuntime(policy, "development", selection).model, "run-dev-model", "run override beats the class mapping");
-  assert.equal(resolveRoleRuntime(policy, "process-judge", selection).model, "claude-opus-5-5", "roles the run does not name keep the policy");
+  assert.equal(resolveRoleRuntime(policy, "process-judge", selection).model, "opus", "roles the run does not name keep the policy");
   assert.equal(resolveRoleRuntime(policy, "development", selection).reasoningEffort, "high", "run override keeps the role tier");
   // runRoutingSelection reads the active-run fields; a run without them is the plain provider path.
   assert.deepEqual(runRoutingSelection({ routingProvider: "anthropic", routingRoleModels: { atdd: "x" }, routingRoleModelExemptions: { "code-review": "r" } }),
@@ -149,7 +152,8 @@ const assert = require("node:assert/strict");
   assert.equal(path.relative(repoRoot, floorsFile.path), path.join("method", "model-review-floors-v1.json"));
   const floors = floorsFile.record;
   assert.deepEqual(floors.providers.openai.modelRank, ["gpt-6.1-sol", "gpt-6-astra"], "astra ranks above sol; terra stays unranked");
-  assert.deepEqual(floors.providers.anthropic.modelRank, ["claude-sonnet-5-5", "claude-opus-5-5"]);
+  assert.deepEqual(floors.providers.anthropic.modelRank, ["claude-sonnet-5-5", "opus"]);
+  assert.deepEqual(floors.providers.anthropic.familyFloors, { opus: "claude-opus-5-5" });
   // The shipped floors equal the shipped resolved model per review role, so the two cannot drift.
   for (const providerId of Object.keys(floors.providers)) {
     for (const role of REVIEW_ROLES) {
@@ -163,14 +167,14 @@ const assert = require("node:assert/strict");
   const run = (roleModels, exemptions = null) => ({ provider: "anthropic", roleModels, exemptions });
   // run override: downgrade rejected, same/upgrade accepted, unranked rejected for review roles only
   assert.throws(() => resolveRoleRuntime(loaded.record, "patch-assurance", run({ "patch-assurance": "claude-sonnet-5-5" })),
-    (error) => error.code === "ACEF_REVIEW_FLOOR" && /below the review floor claude-opus-5-5/.test(error.message) && /--routing-role-model-exemption/.test(error.message));
+    (error) => error.code === "ACEF_REVIEW_FLOOR" && /below the review floor opus/.test(error.message) && /--routing-role-model-exemption/.test(error.message));
   assert.equal(resolveRoleRuntime(loaded.record, "process-judge", run({ "process-judge": "claude-opus-5-5" })).model, "claude-opus-5-5");
   const upgrade = resolveRoleRuntime(loaded.record, "code-review", run({ "code-review": "claude-opus-5-5" }));
   assert.deepEqual([upgrade.model, upgrade.floor, upgrade.exemption], ["claude-opus-5-5", "claude-sonnet-5-5", undefined]);
   assert.throws(() => resolveRoleRuntime(loaded.record, "code-review", run({ "code-review": "claude-mystery-9" })), /not in the ACEF modelRank for anthropic/);
   assert.equal(resolveRoleRuntime(loaded.record, "development", run({ development: "claude-mystery-9" })).model, "claude-mystery-9");
   const exempt = resolveRoleRuntime(loaded.record, "patch-assurance", run({ "patch-assurance": "claude-sonnet-5-5" }, { "patch-assurance": "owner: cost test 2026-10-27" }));
-  assert.deepEqual([exempt.model, exempt.exemption, exempt.floor], ["claude-sonnet-5-5", "owner: cost test 2026-10-27", "claude-opus-5-5"]);
+  assert.deepEqual([exempt.model, exempt.exemption, exempt.floor], ["claude-sonnet-5-5", "owner: cost test 2026-10-27", "opus"]);
   assert.throws(() => resolveRoleRuntime(loaded.record, "development", run({}, { development: "x" })), /not a review role/);
   assert.throws(() => resolveRoleRuntime(loaded.record, "code-review", run({}, { "code-review": " " })), /needs a reason/);
   // openai: astra is an upgrade over sol for Code Review; terra is unranked
@@ -188,7 +192,7 @@ const assert = require("node:assert/strict");
     hostLow.providers.anthropic.roleModels["patch-assurance"] = lowered;
     validateModelRoutingPolicy(hostLow);
     assert.throws(() => resolveRoleRuntime(hostLow, "patch-assurance", "anthropic"),
-      (error) => error.code === "ACEF_REVIEW_FLOOR" && /roleModelExemptions/.test(error.message) && /below the review floor claude-opus-5-5/.test(error.message));
+      (error) => error.code === "ACEF_REVIEW_FLOOR" && /roleModelExemptions/.test(error.message) && /below the review floor opus/.test(error.message));
     assert.equal(resolveRoleRuntime(hostLow, "development", "anthropic").model, "claude-sonnet-5-5");
     hostLow.providers.anthropic.roleModelExemptions = { "patch-assurance": "owner: Sonnet assurance accepted" };
     const allowed = resolveRoleRuntime(hostLow, "patch-assurance", "anthropic");
@@ -197,7 +201,7 @@ const assert = require("node:assert/strict");
   // a policy that drops roleModels (a pre-roleModels docs override) still meets the floor only by exemption
   const preRoleModels = structuredClone(loaded.record);
   delete preRoleModels.providers.anthropic.roleModels;
-  assert.throws(() => resolveRoleRuntime(preRoleModels, "process-judge", "anthropic"), /below the review floor claude-opus-5-5/);
+  assert.throws(() => resolveRoleRuntime(preRoleModels, "process-judge", "anthropic"), /below the review floor opus/);
   // a class change that puts a review role on an unranked or lower model fails, even when the host edits ranks
   const hostUnranked = structuredClone(loaded.record);
   hostUnranked.providers.openai.models["semantic-critical"] = "gpt-cheap";
@@ -205,7 +209,7 @@ const assert = require("node:assert/strict");
   // policyFloorViolations lists every violating role with the exemption line to add
   const listed = policyFloorViolations(preRoleModels, floors, "docs/ai/ACEF_MODEL_ROUTING_POLICY.json");
   assert.deepEqual(listed.map((entry) => `${entry.provider}:${entry.role}:${entry.model}:${entry.floor}`),
-    ["anthropic:patch-assurance:claude-sonnet-5-5:claude-opus-5-5", "anthropic:process-judge:claude-sonnet-5-5:claude-opus-5-5", "anthropic:epic-process-judge:claude-sonnet-5-5:claude-opus-5-5"]);
+    ["anthropic:patch-assurance:claude-sonnet-5-5:opus", "anthropic:process-judge:claude-sonnet-5-5:opus", "anthropic:epic-process-judge:claude-sonnet-5-5:opus"]);
   assert.match(formatViolations(listed), /docs\/ai\/ACEF_MODEL_ROUTING_POLICY\.json: "providers": \{ "anthropic": \{ "roleModelExemptions": \{ "patch-assurance": "<owner, date, reason>" \} \} \}/);
   // explicit floors argument (tests) and an uncovered provider: run overrides on review roles there need an exemption
   const openaiOnly = { ...floors, providers: { openai: floors.providers.openai } };
@@ -248,6 +252,68 @@ const assert = require("node:assert/strict");
   assert.throws(() => validateReviewFloors({ ...floors, providers: { openai: { modelRank: ["a"], reviewModelFloors: { "code-review": "b" } } } }), /must be a model in its modelRank/);
 }
 {
+  // Family alias (owner decision 2026-12-21): the Claude reviewer is named `opus`; exact Opus ids from claude-opus-5-5 on
+  // rank as it, records carry the exact id, and nothing below the 2026-10-27 floor gets in.
+  const floors = loadReviewFloors().record;
+  const run = (roleModels) => ({ provider: "anthropic", roleModels, exemptions: null });
+  const atOrAbove = ["claude-opus-5-5", "claude-opus-5-6", "claude-opus-5-10", "claude-opus-6", "claude-opus-6-1", "claude-opus-5-6-20261115"];
+  const refused = ["claude-sonnet-5-5", "claude-sonnet-9-9", "claude-haiku-5-5", "claude-mystery-9", "gpt-6.1-terra", "gpt-6.1-sol",
+    // older Opus ids, a date that must not read as a minor version, and ids that only look like the family
+    "claude-opus-5", "claude-opus-5-4", "claude-opus-4-8", "claude-opus-4-20250514", "claude-3-opus-20240229", "claude-opus",
+    "claude-opus-", "claude-opus-x", "claude-opusx-5-6", "my-claude-opus-5-6", "claude-opus-5-6-fast", "claude-opus-5-5-5", "Opus", "sonnet"];
+  const runtime = resolveRoleRuntime(loaded.record, "patch-assurance", "anthropic");
+  assert.equal(runtime.model, "opus");
+  assert.equal(rankShortfall(floors, "anthropic", "opus", "opus"), null);
+  assert.equal(dispatchModelMatches(runtime, "opus"), true, "the alias may be dispatched");
+  assert.match(recordedModelProblem(runtime, "opus"), /opus is a family alias; record the exact model id that ran \(claude-opus-5-5 or newer\)/);
+  assert.equal(recordModelArgument(runtime), "<exact-model-id-that-ran>");
+  for (const model of atOrAbove) {
+    assert.equal(rankShortfall(floors, "anthropic", model, "opus"), null, `${model} meets the opus floor`);
+    assert.equal(resolveRoleRuntime(loaded.record, "patch-assurance", run({ "patch-assurance": model })).model, model);
+    assert.equal(resolveRoleRuntime(loaded.record, "code-review", run({ "code-review": model })).model, model, `${model} is above Sonnet`);
+    assert.equal(dispatchModelMatches(runtime, model), true);
+    assert.equal(recordedModelProblem(runtime, model), null, `${model} may be recorded`);
+    // A host that pins an exact Opus id keeps a valid policy (the update preflight uses policyFloorViolations).
+    const pinned = structuredClone(loaded.record);
+    for (const role of ["patch-assurance", "process-judge", "epic-process-judge"]) pinned.providers.anthropic.roleModels[role] = model;
+    assert.deepEqual(policyFloorViolations(pinned, floors), []);
+    assert.equal(resolveRoleRuntime(pinned, "process-judge", "anthropic").model, model);
+  }
+  for (const model of refused) {
+    assert.ok(rankShortfall(floors, "anthropic", model, "opus"), `${model} must not meet the opus floor`);
+    assert.throws(() => resolveRoleRuntime(loaded.record, "patch-assurance", run({ "patch-assurance": model })), (error) => error.code === "ACEF_REVIEW_FLOOR", model);
+    assert.equal(dispatchModelMatches(runtime, model), false, model);
+    assert.ok(recordedModelProblem(runtime, model), model);
+  }
+  for (const missing of [null, undefined, ""]) assert.match(recordedModelProblem(runtime, missing), /no model is not an exact opus id/);
+  assert.match(rankShortfall(floors, "anthropic", "claude-opus-5-4", "opus"), /not in the ACEF modelRank for anthropic \(claude-sonnet-5-5 < opus = claude-opus-5-5 or newer\)/);
+  // The family belongs to anthropic only, and exact pins keep an exact match.
+  assert.match(rankShortfall(floors, "openai", "opus", "gpt-6.1-sol"), /not in the ACEF modelRank for openai/);
+  assert.equal(dispatchModelMatches({ provider: "openai", model: "gpt-6.1-sol" }, "claude-opus-5-6"), false);
+  assert.equal(recordedModelProblem({ provider: "openai", model: "gpt-6.1-sol" }, "gpt-6.1-sol"), null);
+  assert.equal(recordModelArgument({ provider: "openai", model: "gpt-6.1-sol" }), "gpt-6.1-sol");
+  assert.equal(dispatchModelMatches({ provider: "anthropic", model: "claude-opus-5-5" }, "claude-opus-5-6"), false, "an exact pin stays exact");
+  assert.match(recordedModelProblem({ provider: "anthropic", model: "claude-sonnet-5-5" }, "claude-opus-5-6"), /is not claude-sonnet-5-5/);
+  // A run override may not go below an exact Opus id the host pinned.
+  const pinnedNewer = structuredClone(loaded.record);
+  pinnedNewer.providers.anthropic.roleModels["process-judge"] = "claude-opus-5-6";
+  assert.throws(() => resolveRoleRuntime(pinnedNewer, "process-judge", run({ "process-judge": "claude-opus-5-5" })), /claude-opus-5-5 is below the review floor claude-opus-5-6/);
+  for (const model of ["opus", "claude-opus-5-6", "claude-opus-6"]) {
+    assert.equal(resolveRoleRuntime(pinnedNewer, "process-judge", run({ "process-judge": model })).model, model);
+  }
+  // Floors file shape: a family must be ranked and needs an exact, versioned oldest id.
+  for (const [familyFloors, pattern] of [
+    [{ mystery: "claude-mystery-1-0" }, /family mystery must be a model in its modelRank/],
+    [{ opus: "claude-opus" }, /needs its oldest accepted exact model id/],
+    [{ opus: null }, /needs its oldest accepted exact model id/],
+    [["opus"], /familyFloors must be an object/],
+  ]) {
+    const bad = structuredClone(floors);
+    bad.providers.anthropic.familyFloors = familyFloors;
+    assert.throws(() => validateReviewFloors(bad), pattern);
+  }
+}
+{
   // One model id grammar: schemas, the active-run parser, the floors module and the hard-wall read MODEL_ID_SOURCE.
   const grammar = `^${MODEL_ID_SOURCE}$`;
   const policySchema = JSON.parse(fs.readFileSync(path.join(repoRoot, "schemas", "model-routing-policy-v1.schema.json"), "utf8"));
@@ -260,6 +326,7 @@ const assert = require("node:assert/strict");
   const floorsSchema = JSON.parse(fs.readFileSync(path.join(repoRoot, "schemas", "model-review-floors-v1.schema.json"), "utf8"));
   const floorProvider = floorsSchema.properties.providers.additionalProperties.properties;
   assert.equal(floorProvider.modelRank.items.pattern, grammar);
+  assert.equal(floorProvider.familyFloors.additionalProperties.pattern, grammar);
   for (const role of REVIEW_ROLES) assert.equal(floorProvider.reviewModelFloors.properties[role].pattern, grammar);
   const runSchema = JSON.parse(fs.readFileSync(path.join(repoRoot, "schemas", "active-run-v2.schema.json"), "utf8"));
   assert.equal(runSchema.properties.routingRoleModels.additionalProperties.pattern, grammar);
@@ -301,7 +368,7 @@ const assert = require("node:assert/strict");
   // The 2026-10-27 floors put anthropic Patch Assurance and both Judges on Opus: a v1 anthropic policy keeps its old
   // Sonnet route for them only with owner exemptions (review of 9269a8c). Everything else resolves exactly as before.
   for (const role of ["patch-assurance", "process-judge", "epic-process-judge"]) {
-    assert.throws(() => resolveRoleRuntime(v1, role, "anthropic"), /below the review floor claude-opus-5-5/);
+    assert.throws(() => resolveRoleRuntime(v1, role, "anthropic"), /below the review floor opus/);
   }
   v1.providers.anthropic.roleModelExemptions = { "patch-assurance": "v1", "process-judge": "v1", "epic-process-judge": "v1" };
   for (const [role, assignment] of Object.entries(v1.roles)) {

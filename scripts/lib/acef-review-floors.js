@@ -16,12 +16,35 @@ const path = require("node:path");
 const REVIEW_ROLES = Object.freeze(["code-review", "patch-assurance", "process-judge", "epic-process-judge"]);
 const FLOORS_SCHEMA = "acef.model-review-floors.v1";
 const MODEL_ID = /^[A-Za-z0-9._:/-]+$/;
+// An exact id: <prefix>-<major>[-<minor>][-<yyyymmdd>]. A date never reads as a minor version.
+const VERSIONED_ID = /^(.+?)-(\d{1,2})(?:-(\d{1,2}))?(?:-\d{8})?$/;
 
 function floorError(message, details = {}) {
   const error = new Error(message);
   error.code = "ACEF_REVIEW_FLOOR";
   Object.assign(error, details);
   return error;
+}
+
+function versionedId(model) {
+  const match = VERSIONED_ID.exec(String(model || ""));
+  return match ? { prefix: match[1], major: Number(match[2]), minor: Number(match[3] || 0) } : null;
+}
+
+function olderVersion(left, right) {
+  return left.major !== right.major ? left.major < right.major : left.minor < right.minor;
+}
+
+// The model family (its alias in modelRank) an exact id counts as: the id has the prefix of that family's oldest
+// accepted id and is not older than it (familyFloors, owner decision 2026-12-21).
+function familyOf(entry, model) {
+  const exact = versionedId(model);
+  if (!exact) return null;
+  const match = Object.entries(entry?.familyFloors || {}).find(([, oldestId]) => {
+    const oldest = versionedId(oldestId);
+    return oldest.prefix === exact.prefix && !olderVersion(exact, oldest);
+  });
+  return match ? match[0] : null;
 }
 
 function validateReviewFloors(record) {
@@ -36,6 +59,15 @@ function validateReviewFloors(record) {
       if (typeof model !== "string" || !MODEL_ID.test(model)) throw new Error(`${label} modelRank has an invalid model id`);
       if (seen.has(model)) throw new Error(`${label} modelRank lists ${model} twice`);
       seen.add(model);
+    }
+    if (entry.familyFloors !== undefined && (!entry.familyFloors || typeof entry.familyFloors !== "object" || Array.isArray(entry.familyFloors))) {
+      throw new Error(`${label} familyFloors must be an object`);
+    }
+    for (const [family, oldestId] of Object.entries(entry.familyFloors || {})) {
+      if (!seen.has(family)) throw new Error(`${label} family ${family} must be a model in its modelRank`);
+      if (typeof oldestId !== "string" || !MODEL_ID.test(oldestId) || !versionedId(oldestId)) {
+        throw new Error(`${label} family ${family} needs its oldest accepted exact model id`);
+      }
     }
     if (!entry.reviewModelFloors || typeof entry.reviewModelFloors !== "object") throw new Error(`${label} needs reviewModelFloors`);
     for (const role of REVIEW_ROLES) {
@@ -81,13 +113,51 @@ function exemptionLine(file, providerId, role) {
   return `${file ? `${file}: ` : ""}"providers": { "${providerId}": { "roleModelExemptions": { "${role}": "<owner, date, reason>" } } }`;
 }
 
-// null when `model` reaches `floor` in the provider's modelRank; otherwise the reason it does not.
+// null when `model` reaches `floor` in the provider's modelRank; otherwise the reason it does not. An exact id of a
+// ranked family ranks as that family; two exact ids of one family compare by version.
 function rankShortfall(floorsRecord, providerId, model, floor) {
   if (model === floor) return null;
-  const rank = floorsRecord.providers[providerId].modelRank;
-  if (!rank.includes(model)) return `${model} is not in the ACEF modelRank for ${providerId} (${rank.join(" < ")})`;
-  if (rank.indexOf(model) < rank.indexOf(floor)) return `${model} is below the review floor ${floor}`;
+  const entry = floorsRecord.providers[providerId];
+  const rank = entry.modelRank;
+  const position = (id) => rank.indexOf(rank.includes(id) ? id : familyOf(entry, id));
+  if (position(model) === -1) {
+    const names = rank.map((id) => (entry.familyFloors?.[id] ? `${id} = ${entry.familyFloors[id]} or newer` : id));
+    return `${model} is not in the ACEF modelRank for ${providerId} (${names.join(" < ")})`;
+  }
+  const sameFamily = position(model) === position(floor) && familyOf(entry, model) && familyOf(entry, floor);
+  if (position(model) < position(floor) || (sameFamily && olderVersion(versionedId(model), versionedId(floor)))) {
+    return `${model} is below the review floor ${floor}`;
+  }
   return null;
+}
+
+// The oldest accepted exact id when a resolved runtime names a family alias, else null.
+function familyFloor(runtime, floorsRecord = loadReviewFloors().record) {
+  return floorsRecord.providers?.[runtime.provider]?.familyFloors?.[runtime.model] || null;
+}
+
+// Dispatch: the resolved model itself, or an exact id of the family it names.
+function dispatchModelMatches(runtime, model, floorsRecord = undefined) {
+  if (model === runtime.model) return true;
+  const floors = floorsRecord || loadReviewFloors().record;
+  return Boolean(familyFloor(runtime, floors)) && familyOf(floors.providers[runtime.provider], model) === runtime.model;
+}
+
+// Records (owner decision 2026-12-21): an actor or review record names the exact model id that ran, never the alias.
+// null when `model` may be recorded for the resolved runtime, otherwise the reason it may not.
+function recordedModelProblem(runtime, model, floorsRecord = undefined) {
+  const floors = floorsRecord || loadReviewFloors().record;
+  const oldest = familyFloor(runtime, floors);
+  if (oldest && model === runtime.model) {
+    return `${model} is a family alias; record the exact model id that ran (${oldest} or newer)`;
+  }
+  if (dispatchModelMatches(runtime, model, floors)) return null;
+  return `${model || "no model"} is not ${oldest ? `an exact ${runtime.model} id (${oldest} or newer)` : runtime.model}`;
+}
+
+// The --model value for a printed record command: the resolved id, or a placeholder when only the caller knows it.
+function recordModelArgument(runtime) {
+  return familyFloor(runtime) ? "<exact-model-id-that-ran>" : runtime.model;
 }
 
 // Throws ACEF_REVIEW_FLOOR unless `model` is at or above `floor`; `how` names what chose the model and how to exempt it.
@@ -135,7 +205,9 @@ function formatViolations(violations) {
 module.exports = {
   FLOORS_SCHEMA,
   REVIEW_ROLES,
+  familyFloor,
   checkPolicyFloor,
+  dispatchModelMatches,
   floorError,
   floorsCandidates,
   formatViolations,
@@ -143,6 +215,8 @@ module.exports = {
   policyFloorViolations,
   policyModel,
   rankShortfall,
+  recordModelArgument,
+  recordedModelProblem,
   requireAtLeast,
   validateReviewFloors,
 };

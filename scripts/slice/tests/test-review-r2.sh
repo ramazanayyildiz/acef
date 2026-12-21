@@ -84,11 +84,18 @@ check "$rc" 0 "narrow brief exit 0"
 has "$out" "# DEMO-02 — hedefli yeniden inceleme (r2)" "title filled with the slice id and round"
 has "$out" "Review scope: narrow — default: the fix's code files hit no" "scope line: narrow with its reason"
 has "$out" "Reviewer session: same — codex-r1-thread" "session line names the r1 reviewer session"
-has "$out" "Yol: HAFİF — no risk fact, 3 file(s)" "R-5: the slice's route line is copied into the brief"
-printf '%s\n' "$out" | grep -c '^Yol:' | grep -qx 1 && check 1 1 "R-5: exactly one route line" || check 0 1 "R-5: exactly one route line"
+has "$out" "Yol: HAFİF — no risk fact, 3 file(s)" "the slice's route line is copied into the brief"
+check "$(printf '%s\n' "$out" | grep -c '^Yol:')" 1 "exactly one route line"
+# R-5 retired (2026-12-21): a slice without a filled route line gets its brief, with no route line and no placeholder
 grep -v '^- Giriş kartı' docs/slices/DEMO-02.md > "$T/noroute.md"
-r2 brief --slice "$T/noroute.md" --review docs/slices/DEMO-02-review.md --reviewed "$REVIEWED" --session s >/dev/null 2>&1
-check "$?" 2 "R-5: a slice without a filled Yol line gets no brief"
+sed 's/\*\*Yol: .*\*\*/**Yol: native | HAFİF | TAM — <tek cümle gerekçe>**/' docs/slices/DEMO-02.md > "$T/unfilled.md"
+{ sed -n 1,4p "$HERE/../../templates/slice/review-r2.md"; printf 'Yol: <native | HAFİF | TAM> — <gerekçe>\n'; sed '1,4d' "$HERE/../../templates/slice/review-r2.md"; } > "$T/r5-template.md"
+for s in noroute unfilled; do for tpl in "$HERE/../../templates/slice/review-r2.md" "$T/r5-template.md"; do
+    nr=$(r2 brief --slice "$T/$s.md" --review docs/slices/DEMO-02-review.md --reviewed "$REVIEWED" --session s --template "$tpl" 2>&1)
+    check "$?" 0 "R-5 retired: a slice without a filled Yol line gets its brief ($s, ${tpl##*/})"
+    check "$(printf '%s\n' "$nr" | grep -cE '^(Yol:|None$)')" 0 "R-5 retired: no route line is invented ($s, ${tpl##*/})"
+    has "$nr" "#### R1 · high · blok: evet" "R-5 retired: the brief is complete ($s, ${tpl##*/})"
+done; done
 has "$out" "#### R1 · high · blok: evet" "finding R1 listed"
 has "$out" "+core line 50 fixed" "R1 shows its fix hunk"
 has "$out" "(atıf satırında)" "finding matched at the cited line"
@@ -133,18 +140,32 @@ out=$(r2 brief $B --round 3 --re-ruling "split — R3 moved to DEMO-03" --blocki
 check "$rc" 0 "R-6: round 3 with a re-ruling and a money-loss blocker"
 has "$out" "Re-ruling: split — R3 moved to DEMO-03" "R-6: the brief records the re-ruling"
 has "$out" "Blocking: R1 money-loss" "R-6: the brief records the blocking tag"
-r2 brief $B --round 4 --re-ruling "narrow — K4 only" --blocking "R1 data-loss" >/dev/null 2>&1
-check "$?" 2 "R-6: round 4 without the owner's word refused"
-r2 brief $B --round 4 --re-ruling "narrow — K4 only" --blocking "R1 data-loss" --owner-word "2026-11-08 — go on" --out "$T/DEMO-02-review-r4.md" >/dev/null
-check "$?" 0 "R-6: round 4 with the owner's word"
+# round 4 and later (changed 2026-12-21): the same two lines, no owner's word
+for n in 4 5 12; do
+    r2 brief $B --round $n --blocking "R1 data-loss" >/dev/null 2>&1; check "$?" 2 "R-6: round $n without a re-ruling refused"
+    r2 brief $B --round $n --re-ruling "narrow — K4 only" >/dev/null 2>&1; check "$?" 2 "R-6: round $n without a blocking tag refused"
+    r2 brief $B --round $n --owner-word "2026-11-08 — go on" >/dev/null 2>&1
+    check "$?" 2 "R-6: the owner's word does not replace the round-$n ruling"
+done
+r2 brief $B --round 4 --re-ruling "narrow — K4 only" --blocking "R1 style" >/dev/null 2>&1
+check "$?" 2 "R-6: round 4 still needs a money/data/permission blocker"
+out=$(r2 brief $B --round 4 --re-ruling "narrow — K4 only" --blocking "R1 data-loss" --owner-word "2026-12-02 — go on")
+check "$?" 0 "R-6: --owner-word is still accepted (hosts that pass a standing line)"
+has "$out" "Owner word: 2026-12-02 — go on" "R-6: a given owner's word is recorded"
+r2 brief $B --round 4 --re-ruling "narrow — K4 only" --blocking "R1 data-loss" --out "$T/DEMO-02-review-r4.md" >/dev/null
+check "$?" 0 "R-6: round 4 with the coordinator's ruling needs no owner's word"
+hasnt "$(cat "$T/DEMO-02-review-r4.md")" "Owner word:" "R-6: the round-4 brief asks for no owner's word"
 r2 brief $B --re-ruling "split — x" >/dev/null 2>&1; check "$?" 2 "R-6: cap flags refused in round 2"
 sed -e 's/^Karar: \*\*PASS | REVISE\*\*$/Karar: **PASS**/' "$T/DEMO-02-review-r4.md" > "$T/DEMO-02-review-r4b.md"
 mv "$T/DEMO-02-review-r4b.md" "$T/DEMO-02-review-r4.md"
 r2 check "$T/DEMO-02-review-r4.md" >/dev/null; check "$?" 0 "R-6: check passes a round-4 report with the cap lines"
-grep -v '^Owner word:' "$T/DEMO-02-review-r4.md" > "$T/x" && mkdir -p "$T/r6" && mv "$T/x" "$T/r6/DEMO-02-review-r4.md"
-out=$(r2 check "$T/r6/DEMO-02-review-r4.md"); check "$?" 1 "R-6: check fails a round-4 report without the owner's word"
-has "$out" "R4_NO_OWNER_WORD" "R-6: check names the missing owner word"
-grep -v '^Re-ruling:' "$T/r6/DEMO-02-review-r4.md" | sed 's/review-r4/review-r3/' > "$T/r6/DEMO-02-review-r3.md"
+mkdir -p "$T/r6"
+for line in Re-ruling:R3_NO_RERULING Blocking:R3_NO_BLOCKING; do
+    grep -v "^${line%%:*}:" "$T/DEMO-02-review-r4.md" > "$T/r6/DEMO-02-review-r4.md"
+    out=$(r2 check "$T/r6/DEMO-02-review-r4.md"); check "$?" 1 "R-6: check fails a round-4 report without its ${line%%:*} line"
+    has "$out" "${line##*:}" "R-6: check names the missing ${line%%:*} line in round 4"
+done
+grep -v '^Re-ruling:' "$T/DEMO-02-review-r4.md" | sed 's/review-r4/review-r3/' > "$T/r6/DEMO-02-review-r3.md"
 out=$(r2 check "$T/r6/DEMO-02-review-r3.md"); check "$?" 1 "R-6: check fails a round-3 report without a re-ruling"
 has "$out" "R3_NO_RERULING" "R-6: check names the missing re-ruling"
 

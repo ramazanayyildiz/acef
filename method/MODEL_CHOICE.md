@@ -28,7 +28,13 @@ Effort always comes from the role's `reasoningTier`, whichever step picked the m
 |---|---|---|
 | conductor, atdd, development | `claude-sonnet-5-5` | class |
 | code-review | `claude-sonnet-5-5` | class |
-| patch-assurance, process-judge, epic-process-judge | `claude-opus-5-5` | `roleModels` |
+| patch-assurance, process-judge, epic-process-judge | `opus` (always the newest Opus) | `roleModels` |
+
+**The Claude reviewer is named by the family alias `opus`** (owner decision 2026-12-21, Ram), so a new Opus needs no
+ACEF release. Dispatch with the alias or with an exact Opus id. The actor or review record carries the exact id that
+ran, never the alias: for admitted roles `acef-state` refuses to write the alias and the validator refuses to read it;
+a slice review writes the exact id in its `Model:` line. Commands that ACEF prints for such a role carry
+`--model <exact-model-id-that-ran>` for the recorder to fill in.
 
 Development stays on Sonnet unless a host overrides it. This matches the table below: critical development may stay
 on Sonnet when an Opus review follows, and Patch Assurance and the Judges are that review.
@@ -40,8 +46,11 @@ every role, effort by the role tier, and no `roleModels` by default.
 and `epic-process-judge` the model never goes below the ACEF floor. Floors and model strength come only from the
 ACEF-owned `method/model-review-floors-v1.json` (installed as `.acef/model-review-floors.json`, reset on every update,
 loaded apart from any host policy). Its `modelRank` lists models weakest first: anthropic `claude-sonnet-5-5` <
-`claude-opus-5-5`; openai `gpt-6.1-sol` < `gpt-6-astra` (ranking Astra does not choose it: Astra is still used only
+`opus`; openai `gpt-6.1-sol` < `gpt-6-astra` (ranking Astra does not choose it: Astra is still used only
 when Ram names it); `gpt-6.1-terra` is unranked. A review-role model missing from `modelRank` is rejected.
+`familyFloors` in the same file gives, for a family that `modelRank` names by its alias, the oldest accepted exact id.
+An exact id of that family from that version on ranks as the family, also one released later; an older one is
+rejected as unranked. A host that pins an exact Opus id at or above it keeps a valid policy.
 - Host policy, whichever file wins (`docs/ai/ACEF_MODEL_ROUTING_POLICY.json` or `.acef/model-routing-policy.json`): each
   review role at or above its floor, or the provider lists `roleModelExemptions.<role>` with a reason. A host can add
   exemptions; it cannot remove or lower floors. Checked when a role resolves, and by `update-acef-installation` before
@@ -52,7 +61,7 @@ when Ram names it); `gpt-6.1-terra` is unranked. A review-role model missing fro
 - `development`, `atdd` and `conductor` stay freely overridable, also with unranked models.
 
 A host changes a role permanently in its `.acef/model-routing-policy.json` (for example
-`"roleModels": { "development": "claude-opus-5-5" }`), or for one run with `--routing-role-model`. Role keys must be
+`"roleModels": { "development": "opus" }`), or for one run with `--routing-role-model`. Role keys must be
 canonical policy roles (`code-review`, not `reviewer`); an unknown key fails validation, also when it is already
 stored on an active run. Model ids share one grammar (`MODEL_ID_SOURCE`: letters, digits, `.`, `_`, `-`, `:`, `/`),
 which the hard-wall also uses to read `--model` from shell dispatches. `update-acef-installation` merges the policy
@@ -77,7 +86,7 @@ Pick the class from the work, not from the size of the diff.
 - Cleanup that deletes data, databases or worktrees is never Haiku: Sonnet or the coordinator itself.
 - Codex keeps one model (sol) and varies effort. Only terra is a different model, and only for browser work.
 - Astra (gpt-6-astra) only when Ram names it.
-- Model ids: Opus = `claude-opus-5-5`, Sonnet = `claude-sonnet-5-5`, Haiku = the current Haiku id of the host's Claude
+- Model ids: Opus = the alias `opus` (always the newest Opus), Sonnet = `claude-sonnet-5-5`, Haiku = the current Haiku id of the host's Claude
   Code. Update this page and the policy when a model generation changes.
 
 ## Effort

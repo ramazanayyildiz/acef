@@ -37,6 +37,15 @@
               "pattern": "^[A-Za-z0-9._:/-]+$"
             }
           },
+          "familyFloors": {
+            "description": "Family alias listed in modelRank (for example opus) -> the oldest accepted exact model id of that family. An exact id of the family at or above that version ranks as the alias.",
+            "type": "object",
+            "propertyNames": { "pattern": "^[a-z][a-z0-9-]*$" },
+            "additionalProperties": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._:/-]+$"
+            }
+          },
           "reviewModelFloors": {
             "type": "object",
             "additionalProperties": false,

@@ -17,6 +17,7 @@ const {
 } = require("./lib/acef-state-parser");
 const { loadModelRoutingPolicy, resolveRoleRuntime } = require("./lib/acef-model-routing");
 const { routingSelectionFor } = require("./lib/acef-routing-selection");
+const { familyFloor, recordModelArgument } = require("./lib/acef-review-floors");
 const { validateDurableStoryClosePackage } = require("./lib/acef-story-close");
 const { installationFreshnessFailures } = require("./lib/acef-installation");
 const { objectiveFailures } = require("./lib/acef-objective-supervisor");
@@ -319,7 +320,7 @@ function build(repo) {
           type: "dispatch", role: "epic-judge", actorInstanceId: judgeId, runtime: runtime["epic-judge"],
           registrationCommand: `.acef/bin/acef-state actor --repo . --id ${judgeId} --story ${quote(story)}`
             + ` --phase epic-process-judge --role process-judge --client codex --session-id /root/${judgeId}`
-            + ` --context-profile epic-process-judge --model ${runtime["epic-judge"].model} --effort ${runtime["epic-judge"].reasoningEffort}`,
+            + ` --context-profile epic-process-judge --model ${recordModelArgument(runtime["epic-judge"])} --effort ${runtime["epic-judge"].reasoningEffort}`,
           decisionCommands: {
             PASS: gateCommand("PASS"), FAIL: gateCommand("FAIL"), REPLAN: gateCommand("REPLAN"), BLOCKED: gateCommand("BLOCKED"),
           },
@@ -385,7 +386,7 @@ function build(repo) {
         const evidenceCommand = [
           ".acef/bin/acef-state", "evidence-run", "--repo", ".", "--id", replacementId,
           "--kind", "runtime-test", "--actor", activeCorrection.correctionActorId, "--story", story,
-          "--model", runtime.atdd.model, "--effort", runtime.atdd.reasoningEffort,
+          "--model", recordModelArgument(runtime.atdd), "--effort", runtime.atdd.reasoningEffort,
           "--discovery-command-json", JSON.stringify(originalRed.discovery.argv),
           ...originalRed.discovery.expectedTests.flatMap((identity) => ["--expected-test", identity]),
           ...originalRed.satisfies.flatMap((acceptance) => ["--satisfies", acceptance]),
@@ -416,7 +417,8 @@ function build(repo) {
       if (hasActor(judgeId)) {
         action = { type: "replan", reason: "recovery Process Judge actor exists without its immutable decision/gate" };
       } else {
-        const base = `.acef/bin/acef-state recovery-review --repo . --actor ${judgeId} --session-id /root/${judgeId}`;
+        const base = `.acef/bin/acef-state recovery-review --repo . --actor ${judgeId} --session-id /root/${judgeId}`
+          + (familyFloor(runtime["story-judge"]) ? ` --model ${recordModelArgument(runtime["story-judge"])}` : "");
         action = {
           type: "dispatch",
           role: "recovery-review",
@@ -489,7 +491,7 @@ function build(repo) {
         role: "development",
         actorInstanceId: developerId,
         runtime: runtime.development,
-        registrationCommand: `.acef/bin/acef-state actor --repo . --id ${developerId} --story ${quote(story)} --phase development --role developer --client codex --session-id /root/${developerId} --context-profile development --model ${runtime.development.model} --effort ${runtime.development.reasoningEffort}`,
+        registrationCommand: `.acef/bin/acef-state actor --repo . --id ${developerId} --story ${quote(story)} --phase development --role developer --client codex --session-id /root/${developerId} --context-profile development --model ${recordModelArgument(runtime.development)} --effort ${runtime.development.reasoningEffort}`,
         reason: "register the one canonical story Developer before spawn so green evidence can bind its session",
       };
     } else if (activeCorrection && !activeRedEvidence) {

@@ -43,7 +43,8 @@
     "Wired, not enforced: nothing stops an ordinary Claude Code subagent or Codex run from using a higher class or effort than the table gives. Only actors admitted through ACEF routing (Full roles, Fix/Standard dispatches under admitted-role-routing-v1) are checked by the hard-wall hook, and they follow the routing policy, not the table.",
     "Claude Code subagent effort comes from the agent definition frontmatter; ACEF ships no agent definitions per class, so the Claude effort levels apply only where a host defines them.",
     "The gpt-6.1-sol mapping is carried over from the V327-CAL-001 calibration of gpt-5.6-sol without recalibration.",
-    "Admitted roles on anthropic follow per-role models: development, ATDD, the Conductor and Code Review resolve to Sonnet through their class; Patch Assurance and both Judges resolve to Opus through roleModels (owner decision 2026-10-27; cost note: review roles only). A host changes a role in its policy copy or per run with acef-state active-run --routing-role-model; review roles never go below the ACEF-owned floors (method/model-review-floors-v1.json) without a recorded owner exemption.",
+    "Admitted roles on anthropic follow per-role models: development, ATDD, the Conductor and Code Review resolve to Sonnet through their class; Patch Assurance and both Judges resolve to the family alias opus, always the newest Opus, through roleModels (owner decisions 2026-10-27 and 2026-12-21; cost note: review roles only). A host changes a role in its policy copy or per run with acef-state active-run --routing-role-model; review roles never go below the ACEF-owned floors (method/model-review-floors-v1.json) without a recorded owner exemption.",
+    "The exact id that ran is checked only where ACEF routing binds the actor (admitted Fix/Standard runs, capsule-supervisor Full runs, recovery-review): acef-state refuses the alias or an id outside the family and the validator refuses such a record. It is the caller's claim; ACEF does not read it from the model provider. A slice review's exact id is a template rule (review-brief.md Model line); no script checks it. A run without a routing contract may still record any model or none.",
     "Effect not measured: no host has recorded model and effort per report yet, so the weekly retro has no effort comparison."
   ],
   "evidence": [
@@ -56,6 +57,16 @@
       "layer": "tests",
       "ref": "scripts/test-acef-model-routing",
       "note": "2026-10-27 roleModels: anthropic development, atdd, conductor and code-review resolve to claude-sonnet-5-5 (class); patch-assurance, process-judge and epic-process-judge resolve to claude-opus-5-5 (roleModels); openai stays gpt-6.1-sol for every role."
+    },
+    {
+      "layer": "tests",
+      "ref": "scripts/test-acef-model-routing",
+      "note": "2026-12-21 family alias: patch-assurance, process-judge and epic-process-judge resolve to opus; the opus floor accepts the alias and exact Opus ids from the oldest accepted one on (newer and dated ones included) and refuses older Opus, Sonnet, Haiku, unknown and OpenAI ids; a host pin on an exact Opus id stays valid. This replaces the exact Opus id in the 2026-10-27 roleModels note above."
+    },
+    {
+      "layer": "tests",
+      "ref": "scripts/test-acef-active-run-continuity",
+      "note": "2026-12-21: acef-state refuses an actor record that names the alias, an older Opus, Sonnet or no model, and records the exact id; acef-next prints what to record. The validator side is in scripts/test-acef-quick-fix-single-review, hard-wall dispatch in scripts/test-acef-process-validator, recovery-review in scripts/test-acef-dispatch-recovery, host pins in scripts/test-acef-host-file-preservation."
     }
   ],
   "createdAt": "2026-10-27"

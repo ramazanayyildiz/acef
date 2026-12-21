@@ -167,6 +167,17 @@ try {
   const unrankedReviewer = validatorRun("actor-separation");
   assert.notEqual(unrankedReviewer.status, 0, "actor-separation accepted an unranked review model");
   assert.match(`${unrankedReviewer.stdout}${unrankedReviewer.stderr}`, /gpt-6\.1-terra is not in the ACEF modelRank for openai/);
+  // An alias-routed reviewer (2026-12-21): the record must carry the exact id that ran, not the alias or an older id.
+  fs.writeFileSync(activeRunPath, `${JSON.stringify({ ...JSON.parse(activeRunBytes), routingProvider: "anthropic", routingRoleModels: { "code-review": "opus" } }, null, 2)}\n`);
+  fs.writeFileSync(developerActorPath, `${JSON.stringify({ ...developerActor, model: "claude-sonnet-5-5" }, null, 2)}\n`);
+  for (const [model, reason] of [["opus", /opus is a family alias; record the exact model id that ran/], ["claude-opus-5-4", /claude-opus-5-4 is not an exact opus id/],
+    ["claude-sonnet-5-5", /claude-sonnet-5-5 is not an exact opus id/], ["claude-opus-5-6", null]]) {
+    fs.writeFileSync(reviewerActorPath, `${JSON.stringify({ ...reviewerActor, model }, null, 2)}\n`);
+    const aliased = validatorRun("actor-separation");
+    assert.equal(aliased.status === 0, reason === null, `actor-separation on a recorded ${model}:\n${aliased.stdout}${aliased.stderr}`);
+    if (reason) assert.match(`${aliased.stdout}${aliased.stderr}`, reason);
+  }
+  fs.writeFileSync(developerActorPath, `${JSON.stringify(developerActor, null, 2)}\n`);
   fs.writeFileSync(reviewerActorPath, `${JSON.stringify(reviewerActor, null, 2)}\n`);
   fs.writeFileSync(activeRunPath, activeRunBytes);
 

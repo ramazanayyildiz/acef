@@ -36,6 +36,7 @@ const { pendingTransactionPath } = require("./lib/acef-state-transaction");
 const { collectRunAttempts } = require("./lib/acef-invocation-ledger");
 const { loadModelRoutingPolicy, resolveActorRuntime } = require("./lib/acef-model-routing");
 const { routingSelectionFor } = require("./lib/acef-routing-selection");
+const { recordedModelProblem } = require("./lib/acef-review-floors");
 const { productReviewFailures } = require("./lib/acef-product-review");
 const { globTreeDigest, unquotedTreePath } = require("./lib/acef-scoped-tree");
 const { recoveredStoryCloseBindingFailures } = require("./lib/acef-story-close");
@@ -2497,8 +2498,9 @@ function checkTypedActorSeparation(repoRoot, activeRun) {
     if (routingPolicy) {
       try {
         const expected = resolveActorRuntime(routingPolicy, actor.role, actor.phase, routingSelectionFor(routingPolicy, activeRun));
-        if (actor.model !== expected.model || actor.reasoningEffort !== expected.reasoningEffort) {
-          failures.push(`${phase}: actor runtime must be ${expected.model}/${expected.reasoningEffort}, got ${actor.model || "null"}/${actor.reasoningEffort || "null"}`);
+        const modelProblem = recordedModelProblem(expected, actor.model);
+        if (modelProblem || actor.reasoningEffort !== expected.reasoningEffort) {
+          failures.push(`${phase}: actor runtime must be ${expected.model}/${expected.reasoningEffort}, got ${actor.model || "null"}/${actor.reasoningEffort || "null"}${modelProblem ? ` (${modelProblem})` : ""}`);
         }
       } catch (error) {
         failures.push(`${phase}: ${error.message}`);
