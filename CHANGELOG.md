@@ -10,6 +10,7 @@
 - Added lightweight slice pattern-registry and graduation checks in `scripts/slice/registry.py` (`check-surface` and `check-graduation`, both supporting `--warn-only`), `scripts/slice/tests/test-registry.sh`, `Kalıp mezunu:` in `templates/slice/closing-note.md`, `C10` in `templates/slice/review-checklist.md`, UI pre-code reuse scan in `templates/slice/slice.md`, graduation tracking in `scripts/slice/metrics.py`, and installer wiring in `scripts/install-acef-slice-kit`.
 - Added required `sliceScope` (`applied` / `exempt` / `open-debt`) to `schemas/control-dosing-v2.schema.json`, `method/control-dosing.json`, `scripts/lib/acef-state-parser.js`, and `scripts/test-acef-control-dosing`.
 - Added `HOST-GATE WARN` drift detection in `scripts/acef-version-check` for hosts replacing `gate.sh` with a custom `scripts/slice-gate.sh` (`tour.py`, `registry.py`).
+- Added narrow diff-scoped fake-green test scanner `scripts/slice/test-authenticity.py` (warn-only by default, `--strict` to block) covering `add-warning`, `self-assert`, `silent-catch`, and `status-only-smoke` on changed test files, with `scripts/slice/tests/test-test-authenticity.sh` and `scripts/install-acef-slice-kit` wiring; `test-integrity.sliceScope` in `method/control-dosing.json` remains `open-debt` until promoted to blocking after calibration.
 
 ## Unreleased — 2026-11-28
 

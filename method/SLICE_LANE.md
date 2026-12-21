@@ -232,6 +232,9 @@ backlog -> slice file -> own worktree + port + DB    ->  simplify pass (2b)     
    `check-graduation` verifies the closing note's `Kalıp mezunu:` line references real pattern/doNotCopy IDs, safe existing
    check/rule paths, or `yok — <reason>`. Hosts that replace `gate.sh` with a custom gate (e.g. `slice-gate.sh`) must wire
    a verbatim copy of `registry.py` just like `tour.py`, otherwise updates in ACEF will not reach the host gate.
+   For changed test files, `scripts/slice/test-authenticity.py` provides a narrow diff-scoped fake-green scan
+   (`add-warning`, `self-assert`, `silent-catch`, `status-only-smoke`). It runs in warn-only mode by default during
+   calibration; pass `--strict` to block.
 3c. **Stage tour by Codex** (owner decision 2026-11-08). The slice tour (3b) covers one change; the stage tour covers
    the running product. Codex (the `browser tours / exploratory UI` row in `method/MODEL_CHOICE.md`) walks the
    deployed or locally served integration branch like a person: real entry point, the main personas, the goals the

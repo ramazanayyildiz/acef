@@ -382,7 +382,7 @@
       },
       "sliceScope": {
         "status": "open-debt",
-        "reason": "Narrow fake-green test scan on changed test files is planned as the second small PR (Step 5); today only review mutations cover this.",
+        "reason": "scripts/slice/test-authenticity.py is landed in warn-only mode for changed test files; remains open debt until promoted to --strict blocking after calibration.",
         "owner": "acef-maintainers",
         "targetDate": "2027-01-15"
       }
