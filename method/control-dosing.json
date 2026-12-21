@@ -37,6 +37,10 @@
           "enforcementLevel": "hook",
           "backstop": "No cheaper backstop catches guarded scope escape before the write."
         }
+      },
+      "sliceScope": {
+        "status": "applied",
+        "enforcedBy": "templates/slice/slice.md + templates/slice/review-checklist.md (A2)"
       }
     },
     {
@@ -71,6 +75,10 @@
           "enforcementLevel": "validator",
           "backstop": "Manual checks are not enough for guarded multi-actor dispatch."
         }
+      },
+      "sliceScope": {
+        "status": "exempt",
+        "reason": "Slice lane reads the single slice doc, review brief, and git diff directly instead of an ACEF_CURRENT_CONTEXT.md file."
       }
     },
     {
@@ -105,6 +113,10 @@
           "enforcementLevel": "validator",
           "backstop": "Manual next-step checks are not enough for guarded work."
         }
+      },
+      "sliceScope": {
+        "status": "exempt",
+        "reason": "Slice lane uses the slice file's Status line and closing note instead of ACEF_ACTIVE_RUN.json phase transitions."
       }
     },
     {
@@ -139,6 +151,10 @@
           "enforcementLevel": "validator",
           "backstop": "Reviewer/conductor reports alone do not make separation auditable."
         }
+      },
+      "sliceScope": {
+        "status": "applied",
+        "enforcedBy": "scripts/slice/tour.py + scripts/slice/codex-review.sh"
       }
     },
     {
@@ -173,6 +189,10 @@
           "enforcementLevel": "validator",
           "backstop": "Fresh explicit user confirmation before guarded start or expansion."
         }
+      },
+      "sliceScope": {
+        "status": "exempt",
+        "reason": "Slice lane uses explicit branch/PR merge authorization and reviewer-confirmed exemptions instead of epic transition receipts."
       }
     },
     {
@@ -207,6 +227,10 @@
           "enforcementLevel": "validator",
           "backstop": "Manual re-run can audit but should not replace guarded evidence manifests."
         }
+      },
+      "sliceScope": {
+        "status": "applied",
+        "enforcedBy": "scripts/slice/gate.sh + method/control-dosing.json (sliceEvidence)"
       }
     },
     {
@@ -241,6 +265,10 @@
           "enforcementLevel": "validator",
           "backstop": "Skeptical re-run and raw log inspection (v2 thinning: attended guarded flows rely on the re-run backstop; unattended guarded work should trigger runner proof)."
         }
+      },
+      "sliceScope": {
+        "status": "applied",
+        "enforcedBy": "scripts/slice/gate.sh + scripts/slice/criterion-result.py"
       }
     },
     {
@@ -275,6 +303,10 @@
           "enforcementLevel": "validator",
           "backstop": "Manual closeout is weaker for guarded PASS decisions."
         }
+      },
+      "sliceScope": {
+        "status": "applied",
+        "enforcedBy": "scripts/slice/gate.sh + scripts/slice/codex-review.sh + scripts/slice/review-r2.py"
       }
     },
     {
@@ -309,6 +341,10 @@
           "enforcementLevel": "validator",
           "backstop": "Manual browser/runtime check with durable persistence proof."
         }
+      },
+      "sliceScope": {
+        "status": "applied",
+        "enforcedBy": "scripts/slice/tour.py + scripts/slice/registry.py"
       }
     },
     {
@@ -343,6 +379,12 @@
           "enforcementLevel": "validator",
           "backstop": "Reviewer diff is useful but should not replace guarded test-integrity evidence."
         }
+      },
+      "sliceScope": {
+        "status": "open-debt",
+        "reason": "Narrow fake-green test scan on changed test files is planned as the second small PR (Step 5); today only review mutations cover this.",
+        "owner": "acef-maintainers",
+        "targetDate": "2027-01-15"
       }
     },
     {
@@ -377,6 +419,10 @@
           "enforcementLevel": "validator",
           "backstop": "Manual audit can supplement but should not replace guarded closeout evidence."
         }
+      },
+      "sliceScope": {
+        "status": "applied",
+        "enforcedBy": "scripts/slice/metrics.py (R-7 ratio) + scripts/detectors/evidence_ratio.py"
       }
     }
   ],

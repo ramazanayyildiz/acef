@@ -1553,6 +1553,37 @@ function parseControlDose(dose, label) {
   if (dose.requirement !== "not-required" && dose.dose === "none") throw new Error(`${label} required/optional controls cannot use dose none`);
 }
 
+function parseSliceScope(scope, label) {
+  if (!scope || typeof scope !== "object" || Array.isArray(scope)) {
+    throw new Error(`${label} must be an object`);
+  }
+  const allowed = new Set(["status", "enforcedBy", "reason", "owner", "targetDate"]);
+  for (const key of Object.keys(scope)) {
+    if (!allowed.has(key)) throw new Error(`${label} has unknown property ${key}`);
+  }
+  const validStatuses = ["applied", "exempt", "open-debt"];
+  if (!validStatuses.includes(scope.status)) {
+    throw new Error(`${label}.status must be one of ${validStatuses.join(", ")}`);
+  }
+  if (scope.status === "applied" && (typeof scope.enforcedBy !== "string" || !scope.enforcedBy.trim())) {
+    throw new Error(`${label} (applied) requires non-empty enforcedBy`);
+  }
+  if (scope.status === "exempt" && (typeof scope.reason !== "string" || !scope.reason.trim())) {
+    throw new Error(`${label} (exempt) requires non-empty reason`);
+  }
+  if (scope.status === "open-debt") {
+    if (typeof scope.reason !== "string" || !scope.reason.trim()) {
+      throw new Error(`${label} (open-debt) requires non-empty reason`);
+    }
+    if (typeof scope.owner !== "string" || !scope.owner.trim()) {
+      throw new Error(`${label} (open-debt) requires non-empty owner`);
+    }
+    if (typeof scope.targetDate !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(scope.targetDate)) {
+      throw new Error(`${label} (open-debt) requires targetDate YYYY-MM-DD`);
+    }
+  }
+}
+
 function parseControlDosingV2(record) {
   requireFields(record, ["schema", "version", "retiredAdmissions", "controls", "workflowBundles", "assuranceOverlays"], "control dosing v2");
   if (typeof record.version !== "string" || !record.version.trim()) throw new Error("control dosing v2 version must be a non-empty string");
@@ -1575,6 +1606,11 @@ function parseControlDosingV2(record) {
     requireObject(control, "assuranceDoses", `control dosing v2 ${control.id}`);
     for (const workflow of WORKFLOW_IDS) parseControlDose(control.workflowDoses[workflow], `control dosing v2 ${control.id}.${workflow}`);
     parseControlDose(control.assuranceDoses.guarded, `control dosing v2 ${control.id}.guarded`);
+    if (control.sliceScope !== undefined) {
+      parseSliceScope(control.sliceScope, `control dosing v2 ${control.id}.sliceScope`);
+    } else {
+      throw new Error(`control dosing v2 ${control.id} missing required sliceScope`);
+    }
   }
   const missingControls = CONTROL_DOSING_IDS.filter((id) => !seen.has(id));
   if (missingControls.length) throw new Error(`control dosing v2 missing control(s): ${missingControls.join(", ")}`);

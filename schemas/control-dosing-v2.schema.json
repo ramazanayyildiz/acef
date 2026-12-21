@@ -126,7 +126,8 @@
         "role",
         "trustCeiling",
         "workflowDoses",
-        "assuranceDoses"
+        "assuranceDoses",
+        "sliceScope"
       ],
       "properties": {
         "id": {
@@ -192,8 +193,90 @@
               "$ref": "#/$defs/dose"
             }
           }
+        },
+        "sliceScope": {
+          "$ref": "#/$defs/sliceScope"
         }
       }
+    },
+    "sliceScope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status"
+      ],
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": [
+            "applied",
+            "exempt",
+            "open-debt"
+          ]
+        },
+        "enforcedBy": {
+          "type": "string",
+          "minLength": 1
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1
+        },
+        "owner": {
+          "type": "string",
+          "minLength": 1
+        },
+        "targetDate": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "applied"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "enforcedBy"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "exempt"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "reason"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "open-debt"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "reason",
+              "owner",
+              "targetDate"
+            ]
+          }
+        }
+      ]
     },
     "dose": {
       "type": "object",

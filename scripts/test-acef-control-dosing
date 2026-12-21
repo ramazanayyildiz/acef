@@ -82,6 +82,26 @@ try {
   writeRecord(missingBundle);
   expectFail(/quick-fix\.guarded bundle missing required control\(s\): evidence-manifest/, "guarded bundle requires evidence manifest");
 
+  const missingSliceScope = readRecord();
+  delete missingSliceScope.controls.find((control) => control.id === "surface-contract").sliceScope;
+  writeRecord(missingSliceScope);
+  expectFail(/missing required sliceScope/, "control missing sliceScope fails");
+
+  const badAppliedScope = readRecord();
+  badAppliedScope.controls.find((control) => control.id === "surface-contract").sliceScope = { status: "applied" };
+  writeRecord(badAppliedScope);
+  expectFail(/\(applied\) requires non-empty enforcedBy/, "applied sliceScope requires enforcedBy");
+
+  const badExemptScope = readRecord();
+  badExemptScope.controls.find((control) => control.id === "surface-contract").sliceScope = { status: "exempt" };
+  writeRecord(badExemptScope);
+  expectFail(/\(exempt\) requires non-empty reason/, "exempt sliceScope requires reason");
+
+  const badDebtScope = readRecord();
+  badDebtScope.controls.find((control) => control.id === "test-integrity").sliceScope = { status: "open-debt", reason: "planned" };
+  writeRecord(badDebtScope);
+  expectFail(/\(open-debt\) requires non-empty owner/, "open-debt sliceScope requires owner and targetDate");
+
   fs.rmSync(path.join(tmp, "docs", "ai", "ACEF_CONTROL_DOSING.json"));
   expectFail(/Missing control dosing manifest/, "target repo without manifest fails explicit check");
 

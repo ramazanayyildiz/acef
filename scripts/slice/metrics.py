@@ -84,6 +84,7 @@ class Slice:
     tour_done: bool = False                          # report found and "Coverage: complete"
     tour_disp: dict = field(default_factory=dict)    # T<n> -> disposition (last review round wins)
     tour_min: dict = field(default_factory=dict)     # kurulum | tur | triyaj -> minutes
+    graduation: str = ""                             # closing note: Kalıp mezunu line
     ratio: tuple = ()                                # (docs+evidence lines, code lines) of its merge (R-7)
 
 
@@ -334,6 +335,9 @@ def collect(slices_dir: str, use_git: bool, backlog: str | None, strip_phase_pre
             mm = FIELD("Tour").search(tail)
             if mm:
                 tour_fields(s, mm.group(1), d, root)
+            mm = FIELD("Kalıp mezunu").search(tail)
+            if mm:
+                s.graduation = mm.group(1).strip()
         if s.final == NV and s.reviews:
             last = [v for _p, v, _t in s.reviews if v != "?"]
             s.final = (last[-1] + " (son inceleme)") if last else NV
@@ -416,6 +420,19 @@ def tour_line(slices: list) -> str:
             " (bulgu sayısı kalite ölçüsü değildir)")
 
 
+def graduation_line(slices: list) -> str:
+    closed = [s for s in slices if s.closed]
+    if not closed:
+        return f"- Kalıp mezunu: kapanış notu olan dilim yok → {NV}"
+    with_field = [s for s in closed if s.graduation]
+    none_cnt = sum(1 for s in with_field if re.match(r"(?i)(?:yok|none)\b", s.graduation))
+    grad_cnt = len(with_field) - none_cnt
+    missing_cnt = len(closed) - len(with_field)
+    return (f"- Kalıp mezunu: kapanış notunda alanı olan {len(with_field)}/{len(closed)}"
+            f" · mezun edilen {grad_cnt} · yok {none_cnt} · eksik {missing_cnt}"
+            " (kapı: registry.py check-graduation)")
+
+
 def ratio_line(slices: list) -> str:
     known = [s for s in slices if s.ratio and s.ratio[1]]
     if not known:
@@ -478,6 +495,7 @@ def render(slices: list, label: str, fmt: str, summary_only: bool) -> str:
      if esc_f else f"- Kaçan hata: hiçbir kapanış notunda alan yok → {NV}")
     + f"; backlog adayı olan dilim: {len(esc_c)}" + (f" ({', '.join(esc_c)})" if esc_c else "") + " (aday = insan teyidi gerekir)",
         tour_line(slices),
+        graduation_line(slices),
         ratio_line(slices),
     ]
     if summary_only:

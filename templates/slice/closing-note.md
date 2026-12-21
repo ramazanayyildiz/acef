@@ -11,6 +11,7 @@
 - Etiket adayı: <evet | hayır | uygulanmaz> — <tek cümle gerekçe>
 - Tour: <kanonik tur raporu yolu | not applicable: <inceleyicinin onayladığı gerekçe>> · Tur-dk: kurulum <n | ölçülmedi> · tur <n | ölçülmedi> · triyaj <n | ölçülmedi> [· Tour impact: <kapanıştaki HEAD sha'sı> — <tur adayından sonraki kod değişikliği turlanan adımları neden etkilemiyor; koordinatörün kapanış değerlendirmesi>] (`scripts/slice/tour.py check <dilim>` kapanışta HEAD üzerinde yeniden koşar)
 - ACEF-gözlem: <yok | merkezi günlük kimlikleri (dev raporu ve inceleme satırlarından, `acef-note add`)>
+- Kalıp mezunu: <pattern:<id> | doNotCopy:<id> | check:<yol> | rule:<yol> | yok — gerekçe> (`scripts/slice/registry.py check-graduation <dilim>` ile doğrulanır)
 - Dedektör: <uygulanmaz | dedektör yolu (`.acef/detectors/<ad>.py` ya da `scripts/detectors/<ad>.py`) | yok — gerekçe> (yalnız inceleme dilimleri: "X neden yavaş / neden tekrarlıyor" bir dedektörle ya da gerekçeyle kapanır)
 - Ertelenen: <B-kimlikleri | yok> · Kapı: `<GATE … son satır>` (`<kanonik merge/postmerge kanıt bağlantısı>`)
 - Temizlik: `git worktree list` yalnız ana ağaç; geçici dizinler silindi; lane DB `<ad>` <bırakıldı/silindi>. Durum: KAPANDI.

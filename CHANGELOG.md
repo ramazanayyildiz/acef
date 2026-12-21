@@ -1,5 +1,16 @@
 # ACEF Changelog
 
+## Unreleased — 2026-12-21
+
+- Fixed 4 conformance false-green bugs in `scripts/acef-process-validator` and `claude-plugins/acef-bmad-guard/hooks/acef-bmad-hard-wall.mjs`:
+  - `hasHumanRiskAcceptance`: replaced loose keyword substring matching with fence-aware line parsing that rejects `DENIED`/negated/pending/placeholder values and evaluates the last matching line.
+  - `extractConformanceFindings`: stopped the 8-line window at the next finding header or markdown heading so Finding B's `Disposition:` cannot satisfy an unpromoted Finding A; skipped fenced code blocks.
+  - `checkGraduationReconciliation`: resolved `enforcedBy:` and `Reconciled:` claims inside `repoRoot` and rejected nonexistent names and unrelated docs (e.g. `docs/unrelated.md`).
+  - Added 4 negative regression tests in `scripts/test-acef-process-validator`.
+- Added lightweight slice pattern-registry and graduation checks in `scripts/slice/registry.py` (`check-surface` and `check-graduation`, both supporting `--warn-only`), `scripts/slice/tests/test-registry.sh`, `Kalıp mezunu:` in `templates/slice/closing-note.md`, `C10` in `templates/slice/review-checklist.md`, UI pre-code reuse scan in `templates/slice/slice.md`, graduation tracking in `scripts/slice/metrics.py`, and installer wiring in `scripts/install-acef-slice-kit`.
+- Added required `sliceScope` (`applied` / `exempt` / `open-debt`) to `schemas/control-dosing-v2.schema.json`, `method/control-dosing.json`, `scripts/lib/acef-state-parser.js`, and `scripts/test-acef-control-dosing`.
+- Added `HOST-GATE WARN` drift detection in `scripts/acef-version-check` for hosts replacing `gate.sh` with a custom `scripts/slice-gate.sh` (`tour.py`, `registry.py`).
+
 ## Unreleased — 2026-11-28
 
 Ram selected retrospective item 4 after one merge appeared in three daily project views, two Delta digest names collided on macOS, and 19 finished digests awaited a report. The daily extractor now indexes observed deliveries by source repository and PR or merge commit, allocates distinct digest filenames, and reuses a complete matching dated extraction on a report retry.

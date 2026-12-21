@@ -733,8 +733,40 @@ function ledgerField(text, name) {
   return match ? match[1].trim().replace(/[`"'.,;]+$/g, "") : "";
 }
 
+function stripFencedCodeLines(text) {
+  const out = [];
+  let fence = null;
+  for (const line of String(text || "").split(/\r?\n/)) {
+    const m = line.match(/^ {0,3}(`{3,}|~{3,})(.*)$/);
+    if (fence === null) {
+      if (m && !(m[1][0] === "`" && m[2].includes("`"))) {
+        fence = m[1];
+      } else {
+        out.push(line);
+      }
+    } else if (m && m[1][0] === fence[0] && m[1].length >= fence.length && !m[2].trim()) {
+      fence = null;
+    }
+  }
+  return out;
+}
+
+const RISK_ACCEPTANCE_LINE_RE = /^\s*(?:[-*]\s*)?(?:human risk acceptance|risk acceptance|explicit human acceptance|human accepted risk|user accepted risk)\s*:\s*(.+?)\s*$/i;
+const RISK_ACCEPTANCE_DENY_RE = /\b(denied|rejected|refused|revoked|declined|pending|required|needed|missing|none|no|false|unapproved|blocked|todo|tbd|yok|hayır|reddedildi)\b|\bnot\s+(?:accepted|approved|granted|confirmed)\b/i;
+
 function hasHumanRiskAcceptance(text) {
-  return /\b(human risk acceptance|risk acceptance|explicit human acceptance|human accepted risk|user accepted risk)\b/i.test(text);
+  const lines = stripFencedCodeLines(text);
+  let lastValue = null;
+  for (const line of lines) {
+    const match = line.match(RISK_ACCEPTANCE_LINE_RE);
+    if (match) lastValue = match[1];
+  }
+  if (lastValue === null) return false;
+  const cleaned = lastValue.replace(/^[`"'\s]+|[`"'\s]+$/g, "");
+  if (!cleaned || /^[-—–.…]+$/.test(cleaned) || /<[^>]*>/.test(cleaned)) return false;
+  if (cleaned.replace(/\s+/g, "").length < 3) return false;
+  if (RISK_ACCEPTANCE_DENY_RE.test(cleaned)) return false;
+  return true;
 }
 
 function activeWorkerScopePath(repoRoot) {

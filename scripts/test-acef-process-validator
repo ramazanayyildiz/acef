@@ -1945,6 +1945,42 @@ try {
     "Reconciled: `docs/ai/pattern-registry.json`",
   ].join("\n"));
   expectPass("graduation-reconciliation", ["--repo", tmp, "--check", "graduation-reconciliation", "--ledger", "docs/ai/ACEF_reconciled_finding_DELIVERY_AUDIT.md"]);
+
+  // Regression tests for the 4 conformance false-green bugs (2026-12-21):
+  fs.writeFileSync(path.join(tmp, "docs", "ai", "ACEF_denied_risk_DELIVERY_AUDIT.md"), [
+    "Status: PASS",
+    "track: guarded",
+    "workShape: controller",
+    "Human risk acceptance: DENIED",
+    "Reuse-before-create:",
+    "- Checked `src/services/current.ts` and `sharedApiClient`.",
+  ].join("\n"));
+  expectFail("partial-workshape", ["--repo", tmp, "--check", "partial-workshape", "--ledger", "docs/ai/ACEF_denied_risk_DELIVERY_AUDIT.md"]);
+
+  fs.writeFileSync(path.join(tmp, "docs", "ai", "ACEF_bleed_findings_DELIVERY_AUDIT.md"), [
+    "Status: PASS",
+    "Conformance finding: first finding without any disposition.",
+    "Conformance finding: second finding with disposition.",
+    "Disposition: code patch",
+  ].join("\n"));
+  expectFail("finding-promotion", ["--repo", tmp, "--check", "finding-promotion", "--ledger", "docs/ai/ACEF_bleed_findings_DELIVERY_AUDIT.md"]);
+
+  fs.writeFileSync(path.join(tmp, "docs", "ai", "ACEF_fake_enforced_by_DELIVERY_AUDIT.md"), [
+    "Status: PASS",
+    "Conformance finding: missing mechanical check.",
+    "Disposition: proposed mechanical check",
+    "Reconciled: enforcedBy: nonexistent-check-xyz",
+  ].join("\n"));
+  expectFail("graduation-reconciliation", ["--repo", tmp, "--check", "graduation-reconciliation", "--ledger", "docs/ai/ACEF_fake_enforced_by_DELIVERY_AUDIT.md"]);
+
+  fs.writeFileSync(path.join(tmp, "docs", "unrelated.md"), "# Unrelated doc\n");
+  fs.writeFileSync(path.join(tmp, "docs", "ai", "ACEF_unrelated_reconciled_DELIVERY_AUDIT.md"), [
+    "Status: PASS",
+    "Conformance finding: missing mechanical check.",
+    "Disposition: proposed mechanical check",
+    "Reconciled: `docs/unrelated.md`",
+  ].join("\n"));
+  expectFail("graduation-reconciliation", ["--repo", tmp, "--check", "graduation-reconciliation", "--ledger", "docs/ai/ACEF_unrelated_reconciled_DELIVERY_AUDIT.md"]);
   fs.writeFileSync(path.join(tmp, "docs", "ai", "ACEF_missing_handoff_DELIVERY_AUDIT.md"), "Status: PASS\n");
   expectFail("session-handoff", ["--repo", tmp, "--check", "session-handoff", "--ledger", "docs/ai/ACEF_missing_handoff_DELIVERY_AUDIT.md"]);
   fs.writeFileSync(path.join(tmp, "docs", "ai", "ACEF_guarded_handoff_DELIVERY_AUDIT.md"), [
@@ -2092,6 +2128,32 @@ try {
       content: "export const accepted = true;\n",
     },
   }, "allow", workerEnv);
+  fs.writeFileSync(path.join(partialHook, "docs", "ai", "ACEF_partial_DELIVERY_AUDIT.md"), [
+    "Status: PASS",
+    "track: guarded",
+    "workShape: controller",
+    "Human risk acceptance: DENIED",
+    "Reuse-before-create:",
+    "- Checked `src/services/current.ts` and `sharedApiClient`.",
+    "- Do-not-copy: avoided `legacy.service.direct-fetch`.",
+  ].join("\n"));
+  expectHookDecision("PARTIAL DENIED risk acceptance denies source write", {
+    tool_name: "Write",
+    cwd: partialHook,
+    tool_input: {
+      file_path: path.join(partialHook, "src", "denied.ts"),
+      content: "export const denied = true;\n",
+    },
+  }, "deny", workerEnv);
+  fs.writeFileSync(path.join(partialHook, "docs", "ai", "ACEF_partial_DELIVERY_AUDIT.md"), [
+    "Status: PASS",
+    "track: guarded",
+    "workShape: controller",
+    "Human risk acceptance: user explicitly accepted uncovered guarded workShape controller.",
+    "Reuse-before-create:",
+    "- Checked `src/services/current.ts` and `sharedApiClient`.",
+    "- Do-not-copy: avoided `legacy.service.direct-fetch`.",
+  ].join("\n"));
   expectHookDecision("Standard dispatch rejects inherited runtime", {
     tool_name: "Agent",
     cwd: partialHook,

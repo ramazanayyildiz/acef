@@ -2051,8 +2051,40 @@ function ledgerField(text, name) {
   return match ? match[1].trim().replace(/[`"'.,;]+$/g, "") : "";
 }
 
+function stripFencedCodeLines(text) {
+  const out = [];
+  let fence = null;
+  for (const line of String(text || "").split(/\r?\n/)) {
+    const m = line.match(/^ {0,3}(`{3,}|~{3,})(.*)$/);
+    if (fence === null) {
+      if (m && !(m[1][0] === "`" && m[2].includes("`"))) {
+        fence = m[1];
+      } else {
+        out.push(line);
+      }
+    } else if (m && m[1][0] === fence[0] && m[1].length >= fence.length && !m[2].trim()) {
+      fence = null;
+    }
+  }
+  return out;
+}
+
+const RISK_ACCEPTANCE_LINE_RE = /^\s*(?:[-*]\s*)?(?:human risk acceptance|risk acceptance|explicit human acceptance|human accepted risk|user accepted risk)\s*:\s*(.+?)\s*$/i;
+const RISK_ACCEPTANCE_DENY_RE = /\b(denied|rejected|refused|revoked|declined|pending|required|needed|missing|none|no|false|unapproved|blocked|todo|tbd|yok|hayır|reddedildi)\b|\bnot\s+(?:accepted|approved|granted|confirmed)\b/i;
+
 function hasHumanRiskAcceptance(text) {
-  return /\b(human risk acceptance|risk acceptance|explicit human acceptance|human accepted risk|user accepted risk)\b/i.test(text);
+  const lines = stripFencedCodeLines(text);
+  let lastValue = null;
+  for (const line of lines) {
+    const match = line.match(RISK_ACCEPTANCE_LINE_RE);
+    if (match) lastValue = match[1];
+  }
+  if (lastValue === null) return false;
+  const cleaned = lastValue.replace(/^[`"'\s]+|[`"'\s]+$/g, "");
+  if (!cleaned || /^[-—–.…]+$/.test(cleaned) || /<[^>]*>/.test(cleaned)) return false;
+  if (cleaned.replace(/\s+/g, "").length < 3) return false;
+  if (RISK_ACCEPTANCE_DENY_RE.test(cleaned)) return false;
+  return true;
 }
 
 function coveredWorkShapes(registry) {
@@ -2102,13 +2134,22 @@ function checkPartialWorkshape(repoRoot, ledgerPath, registryPath) {
   return result("partial-workshape", verdict.ok, verdict.message);
 }
 
+const FINDING_HEADER_RE = /^\s*(?:[-*]\s*)?(?:conformance\s+)?finding(?:\s+\[[^\]]+\])?\s*[:|-]/i;
+
 function extractConformanceFindings(text) {
-  const lines = text.split(/\r?\n/);
+  const lines = stripFencedCodeLines(text);
   const findings = [];
   for (let index = 0; index < lines.length; index += 1) {
     const line = lines[index];
-    if (!/^\s*(?:[-*]\s*)?(?:conformance\s+)?finding(?:\s+\[[^\]]+\])?\s*[:|-]/i.test(line)) continue;
-    const windowText = lines.slice(index, index + 8).join("\n");
+    if (!FINDING_HEADER_RE.test(line)) continue;
+    let end = Math.min(lines.length, index + 8);
+    for (let j = index + 1; j < end; j += 1) {
+      if (FINDING_HEADER_RE.test(lines[j]) || /^\s*#{1,6}\s+/.test(lines[j])) {
+        end = j;
+        break;
+      }
+    }
+    const windowText = lines.slice(index, end).join("\n");
     findings.push({ line: index + 1, text: windowText });
   }
   return findings;
@@ -3664,6 +3705,29 @@ function checkCurrentContext(repoRoot, ledgerPath) {
   return result("current-context", true, `${fields.active_story}/${fields.active_phase} hot context is reconciled for ${fields.worker_role}`);
 }
 
+function isRegistryArtifactPath(relPath) {
+  return /(^|\/)(pattern-registry|do-not-copy)[^/]*\.json$/i.test(relPath);
+}
+
+function isEnforcementArtifactPath(relPath) {
+  if (isRegistryArtifactPath(relPath)) return true;
+  if (/^(scripts|hooks|\.acef|tests|\.github|docs\/rules|schemas|templates)\//i.test(relPath)) return true;
+  const base = path.posix.basename(relPath);
+  return /^(composer\.json|package\.json|slice-method\.json|phpstan[^/]*|eslint[^/]*|pint\.json)$/i.test(base);
+}
+
+function resolveInsideRepo(rawClaim, repoRoot) {
+  const stripped = String(rawClaim || "").trim().replace(/^`|`$/g, "").replace(/:\d+(?:-\d+)?$/, "");
+  if (!stripped) return null;
+  const absRepo = path.resolve(repoRoot);
+  const absTarget = resolvePath(stripped, absRepo);
+  if (!absTarget) return null;
+  const rel = path.relative(absRepo, absTarget);
+  if (!rel || rel.startsWith("..") || path.isAbsolute(rel)) return null;
+  if (!exists(absTarget)) return null;
+  return { abs: absTarget, rel: rel.split(path.sep).join("/") };
+}
+
 function checkGraduationReconciliation(repoRoot, ledgerPath) {
   if (!ledgerPath || !exists(ledgerPath)) return result("graduation-reconciliation", false, "Missing ledger path");
   const findings = extractConformanceFindings(read(ledgerPath)).filter((finding) => needsGraduationReconciliation(finding.text));
@@ -3676,14 +3740,29 @@ function checkGraduationReconciliation(repoRoot, ledgerPath) {
       missing.push(`${finding.line}: missing Reconciled`);
       continue;
     }
-    if (/\benforcedBy\s*:\s*[^,\s]+/i.test(line)) continue;
-    const claims = pathClaimsFromText(line);
-    if (!claims.length) {
+    const candidates = [];
+    const enforcedMatch = line.match(/\benforcedBy\s*:\s*`?([^`,;\s)]+)`?/i);
+    if (enforcedMatch) candidates.push(enforcedMatch[1]);
+    for (const claim of pathClaimsFromText(line)) candidates.push(claim);
+    if (!candidates.length) {
       missing.push(`${finding.line}: missing path/enforcedBy`);
       continue;
     }
-    const existing = claims.some((claim) => exists(resolvePath(claim, repoRoot)));
-    if (!existing) missing.push(`${finding.line}: missing reconciled file`);
+    const existing = candidates
+      .map((claim) => resolveInsideRepo(claim, repoRoot))
+      .filter(Boolean);
+    if (!existing.length) {
+      missing.push(`${finding.line}: missing or unverified reconciled file/enforcedBy`);
+      continue;
+    }
+    const requiresRegistry = /\bDisposition\s*:\s*(?:pattern\s+)?registry\s+update\b/i.test(finding.text)
+      || /\bDisposition\s*:\s*do[- ]not[- ]copy\s+update\b/i.test(finding.text);
+    const valid = existing.some((item) => (
+      requiresRegistry ? isRegistryArtifactPath(item.rel) : isEnforcementArtifactPath(item.rel)
+    ));
+    if (!valid) {
+      missing.push(`${finding.line}: reconciled path is not a valid registry or enforcement artifact (${existing.map((i) => i.rel).join(", ")})`);
+    }
   }
 
   if (missing.length) {

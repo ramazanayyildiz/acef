@@ -226,6 +226,12 @@ backlog -> slice file -> own worktree + port + DB    ->  simplify pass (2b)     
    when carried forward explicitly) and compares the report's candidate with the checked HEAD: a later code change
    needs an impact note naming that HEAD or a rerun of the affected steps. It checks the
    record's structure and bindings, it cannot prove that the exploration was genuine.
+   When a slice touches UI paths (or closes with a `## Kapanış notu`), `scripts/slice/registry.py` enforces two lightweight
+   companion checks: `check-surface` confirms `docs/ai/pattern-registry.json` covers `"ui"` (or carries a reviewer-confirmed
+   `Registry risk acceptance:` in a `PASS` review) and scans **added** UI lines against `doNotCopy[].matchRegex`;
+   `check-graduation` verifies the closing note's `Kalıp mezunu:` line references real pattern/doNotCopy IDs, safe existing
+   check/rule paths, or `yok — <reason>`. Hosts that replace `gate.sh` with a custom gate (e.g. `slice-gate.sh`) must wire
+   a verbatim copy of `registry.py` just like `tour.py`, otherwise updates in ACEF will not reach the host gate.
 3c. **Stage tour by Codex** (owner decision 2026-11-08). The slice tour (3b) covers one change; the stage tour covers
    the running product. Codex (the `browser tours / exploratory UI` row in `method/MODEL_CHOICE.md`) walks the
    deployed or locally served integration branch like a person: real entry point, the main personas, the goals the
@@ -449,6 +455,9 @@ scripts/slice/review-r2.py           r2 brief from the r1 report, fix diff and s
 scripts/slice/tour.py                slice tour record check ("check"): applicability or confirmed exemption, report
                                      present and bound to the candidate, persona/viewports/coverage, a disposition per
                                      finding, no open blocker, the review names the report; structure, not exploration
+scripts/slice/registry.py            pattern-registry & graduation checks ("check-surface": UI coverage / confirmed
+                                     risk acceptance + doNotCopy added-line regex; "check-graduation": closing-note
+                                     Kalıp mezunu line verified against registry IDs or safe relative files)
 scripts/slice/ui-copy-hints.py       review hint: new visible strings with a profile's "may confuse" terms, long
                                      explanatory lines; warns only, exit 0
 scripts/slice/selfcheck.sh           the lane's own gate: syntax, templates, core + adapter self-tests, metrics

@@ -48,6 +48,7 @@ Kanıt atıfları `method/SLICE_LANE.md` "Evidence validity and reuse" kuralına
 | C7 | Rota izin haritası ile yetki politikası aynı izinleri istiyor | değişen her rota için izin haritası değeri ↔ politika satırı (`<politika>::<yetenek>`) tablosu |
 | C8 | Rotaların işaret ettiği görünümler var | görünüm varlık döngüsü ya da `{{route_list}}` + `git grep '<görünüm çağrısı kalıbı>'` → `C8-views.txt` |
 | C9 | Göçün geri alma adımı host tablosunu silmez/bozmaz | `{{migrate_roundtrip}}` (no-op göç → geri alma) → tablo + index yerinde; test adı |
+| C10 | UI bileşen tutarlılığı ve yerel pencere yasağı: dilim UI'a dokunuyorsa proje UI sözleşmesindeki / `pattern-registry.json`'daki ortak bileşenler kullanıldı (`doNotCopy` kalıpları yok); yerel tarayıcı `alert`/`confirm` veya varsayılan HTML5 doğrulama baloncuğu çıkmıyor | bileşen eşleştirme notu (yeni ham öğe varsa gerekçesi) + tarayıcı kanıtı |
 
 ## D — TAM sınıfı: yetki, kiracı, para, durum, güvenlik
 

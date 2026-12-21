@@ -8,12 +8,40 @@ script lives in (its origin/main when available, else HEAD). Cheap enough for se
           update with scripts/update-acef-installation --repo <path> through the host's own process
   exit 2  no installation record, or the recorded commit is unknown to this checkout
 """
+import hashlib
 import json
 import os
 import re
 import subprocess
 import sys
 from pathlib import Path
+
+
+REQUIRED_CUSTOM_GATE_CHECKS = ("tour.py", "registry.py")
+
+
+def sha256_file(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def check_custom_gate_drift(repo: Path) -> list:
+    """Warn when a host replaces gate.sh with scripts/slice-gate.sh and misses or alters ACEF slice checkers."""
+    custom_gate = repo / "scripts" / "slice-gate.sh"
+    if not custom_gate.is_file():
+        return []
+    warnings = []
+    kit_dir = repo / "scripts" / "slicekit"
+    step_file = kit_dir / "step.sh"
+    gate_text = custom_gate.read_text(encoding="utf-8", errors="replace")
+    step_text = step_file.read_text(encoding="utf-8", errors="replace") if step_file.is_file() else ""
+    for name in REQUIRED_CUSTOM_GATE_CHECKS:
+        acef_copy = ACEF / "scripts" / "slice" / name
+        host_copy = kit_dir / name
+        if not host_copy.is_file() or (name not in gate_text and name not in step_text):
+            warnings.append(f"HOST-GATE WARN: {custom_gate} does not wire ACEF scripts/slice/{name}")
+        elif acef_copy.is_file() and sha256_file(host_copy) != sha256_file(acef_copy):
+            warnings.append(f"HOST-GATE WARN: {host_copy} differs from ACEF scripts/slice/{name} (re-copy verbatim)")
+    return warnings
 
 
 def acef_checkout() -> Path:
@@ -43,19 +71,25 @@ def main():
     if len(args) != 2 or args[0] not in ("--repo", "--target"):
         print(__doc__.strip())
         sys.exit(2)
-    record_path = Path(args[1]).expanduser() / "docs" / "ai" / "ACEF_INSTALLATION.json"
+    repo_path = Path(args[1]).expanduser()
+    record_path = repo_path / "docs" / "ai" / "ACEF_INSTALLATION.json"
     if not record_path.exists():
         print(f"no ACEF installation record at {record_path}")
         sys.exit(2)
+    drift_warnings = check_custom_gate_drift(repo_path)
     installed = recorded_commit(json.loads(record_path.read_text()))
     target = "origin/main" if git("rev-parse", "--verify", "-q", "origin/main") else "HEAD"
     head = git("rev-parse", "--short=9", target)
     if not installed or not git("rev-parse", "--verify", "-q", installed + "^{commit}"):
         print(f"installed commit {installed or '?'} is unknown to the ACEF checkout {ACEF} ({target} {head})")
+        for w in drift_warnings:
+            print(w)
         sys.exit(2)
     behind = int(git("rev-list", "--count", f"{installed}..{target}") or 0)
     if behind == 0:
         print(f"ACEF current {head}")
+        for w in drift_warnings:
+            print(w)
         sys.exit(0)
     print(f"ACEF behind by {behind} commits (installed {installed[:9]}, {target} {head})")
     # New sections = headings whose title (text after the bundle prefix) was not in the installed CHANGELOG, so a
@@ -72,6 +106,8 @@ def main():
         if title not in before:
             print("  " + heading)
     print("read: CHANGELOG.md sections above; update: scripts/update-acef-installation --repo <path>")
+    for w in drift_warnings:
+        print(w)
     sys.exit(1)
 
 
