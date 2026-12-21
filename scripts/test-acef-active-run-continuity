@@ -283,9 +283,12 @@ const nextJson = (repo, args = []) => {
     cp.execFileSync("git", ["show", "9eff7d7:scripts/lib/acef-review-floors.js"], { cwd: sourceRoot, encoding: "utf8" }));
   write(repo, ".acef/model-routing-policy.json", fs.readFileSync(path.join(sourceRoot, "method", "model-routing-policy-v1.json"), "utf8"));
   assert.equal(oldState([...base("RUN-o"), "--phase", "development", "--routing-provider", "openai"]).status, 0);
-  const exactActor = oldState(actorArgs("dev-exact", "gpt-6.1-sol"));
+  const shipped = JSON.parse(fs.readFileSync(path.join(sourceRoot, "method", "model-routing-policy-v1.json"), "utf8"));
+  const exactId = shipped.providers.openai.models[shipped.roles.development.executionClass];
+  const exactActor = oldState(actorArgs("dev-exact", exactId));
   assert.equal(exactActor.status, 0, exactActor.stderr);
-  assert.match(oldState(actorArgs("dev-wrong", "gpt-6-astra")).stderr, /gpt-6-astra is not gpt-6\.1-sol/);
+  const wrongActor = oldState(actorArgs("dev-wrong", "other-model-1"));
+  assert.ok(wrongActor.status === 1 && wrongActor.stderr.includes(`other-model-1 is not ${exactId}`), wrongActor.stderr);
   const aliasRun = oldState([...base("RUN-o"), "--phase", "code-review", "--worker-role", "patch-assurance", "--routing-provider", "anthropic"]);
   assert.equal(aliasRun.status, 0, aliasRun.stderr);
   const aliasActor = oldState(["actor", "--id", "pa-old-floors", "--story", "Story cont", "--phase", "patch-assurance", "--role", "patch-assurance",
