@@ -102,6 +102,22 @@ try {
   const mismatch = run(state, recoveryArgs);
   if (mismatch.status === 0 || !`${mismatch.stdout}${mismatch.stderr}`.includes("must match the active run")) throw new Error("recovery accepted a mismatched worker scope");
   write("docs/ai/ACEF_ACTIVE_WORKER_SCOPE.json", { ...scope, phase: "development", workerId: "legacy-atdd" });
+  // The same recovery on anthropic, in a throwaway copy: its Judge is the alias opus, so the bound scope commands ask
+  // for the exact id.
+  const anthropicCopy = fs.mkdtempSync(path.join(os.tmpdir(), "acef-dispatch-recovery-anthropic-"));
+  try {
+    fs.cpSync(tmp, anthropicCopy, { recursive: true });
+    const copyRunPath = path.join(anthropicCopy, "docs/ai/ACEF_ACTIVE_RUN.json");
+    fs.writeFileSync(copyRunPath, `${JSON.stringify({ ...JSON.parse(fs.readFileSync(copyRunPath, "utf8")), routingProvider: "anthropic" }, null, 2)}\n`);
+    const copied = cp.spawnSync(state, recoveryArgs.map((arg) => (arg === tmp ? anthropicCopy : arg)), { cwd: anthropicCopy, encoding: "utf8" });
+    const commands = copied.status === 0
+      ? JSON.parse(fs.readFileSync(path.join(anthropicCopy, "docs/ai/ACEF_ACTIVE_WORKER_SCOPE.json"), "utf8")).allowedCommands : [copied.stderr];
+    if (commands.length !== 2 || !commands.every((command) => command.includes(" --model <exact-model-id-that-ran> --verdict "))) {
+      throw new Error(`anthropic recovery scope does not ask for the exact model id: ${commands.join(" | ")}`);
+    }
+  } finally {
+    fs.rmSync(anthropicCopy, { recursive: true, force: true });
+  }
   must(state, recoveryArgs);
   active = read("docs/ai/ACEF_ACTIVE_RUN.json");
   const recoveredScope = read("docs/ai/ACEF_ACTIVE_WORKER_SCOPE.json");
@@ -110,6 +126,7 @@ try {
     || active.fullLedgerAccess !== "story-slice" || active.maxLines !== 120 || active.dispatchReadinessContract !== undefined) {
     throw new Error("recovery did not enter dedicated recovery review without binding the new contract");
   }
+  if (recoveredScope.allowedCommands.some((command) => command.includes("--model"))) throw new Error("an exact-id Judge does not need --model in its recovery scope");
   if (recoveredScope.phase !== "recovery-review" || !recoveredScope.workerId.endsWith("_recovery_process_judge")) throw new Error("recovery did not create the dedicated review scope");
   if (receipt.disposition !== "legacy-nonretroactive" || receipt.classification !== "imported-pre-upgrade-red"
     || receipt.canonicalEvidence !== false || receipt.requiresIndependentRecoveryReview !== true

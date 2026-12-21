@@ -275,5 +275,24 @@ const nextJson = (repo, args = []) => {
   assert.match(cheapActor.stderr, /below the ACEF floor[\s\S]*patch-assurance: gpt-cheap is not in the ACEF modelRank for openai/);
   assert.match(oldNext().active_state.runtime.error, /predates per-role models/);
   console.log("older routing library ok");
+
+  // A host-kept floors library from before family aliases, next to the current routing library: exact ids still work,
+  // a role routed to the alias fails with an error that names the library.
+  fs.copyFileSync(path.join(sourceRoot, "scripts", "lib", "acef-model-routing.js"), path.join(bin, "lib", "acef-model-routing.js"));
+  fs.writeFileSync(path.join(bin, "lib", "acef-review-floors.js"),
+    cp.execFileSync("git", ["show", "9eff7d7:scripts/lib/acef-review-floors.js"], { cwd: sourceRoot, encoding: "utf8" }));
+  write(repo, ".acef/model-routing-policy.json", fs.readFileSync(path.join(sourceRoot, "method", "model-routing-policy-v1.json"), "utf8"));
+  assert.equal(oldState([...base("RUN-o"), "--phase", "development", "--routing-provider", "openai"]).status, 0);
+  const exactActor = oldState(actorArgs("dev-exact", "gpt-6.1-sol"));
+  assert.equal(exactActor.status, 0, exactActor.stderr);
+  assert.match(oldState(actorArgs("dev-wrong", "gpt-6-astra")).stderr, /gpt-6-astra is not gpt-6\.1-sol/);
+  const aliasRun = oldState([...base("RUN-o"), "--phase", "code-review", "--worker-role", "patch-assurance", "--routing-provider", "anthropic"]);
+  assert.equal(aliasRun.status, 0, aliasRun.stderr);
+  const aliasActor = oldState(["actor", "--id", "pa-old-floors", "--story", "Story cont", "--phase", "patch-assurance", "--role", "patch-assurance",
+    "--client", "claude-code", "--model", "claude-opus-5-6", "--effort", "high", "--context-profile", "patch-assurance"]);
+  assert.equal(aliasActor.status, 1, "an older floors library judged a family alias");
+  assert.match(aliasActor.stderr, /acef-review-floors\.js predates family aliases but the run routes to opus; .*update-acef-installation/);
+  assert.match(oldNext().active_state.runtime.error, /predates family aliases/);
+  console.log("older floors library ok");
 }
 console.log("acef active-run continuity tests passed");

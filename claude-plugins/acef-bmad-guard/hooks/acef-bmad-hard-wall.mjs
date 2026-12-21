@@ -74,15 +74,13 @@ function loadModelRouting(repoRoot) {
   const policy = library.loadModelRoutingPolicy(repoRoot).record;
   const selectionPath = path.join(path.dirname(libraryPath), "acef-routing-selection.js");
   if (!exists(selectionPath)) throw new Error(`ACEF routing compatibility gate ${selectionPath} is not installed; run update-acef-installation`);
-  const { routingSelectionFor } = require(selectionPath);
-  // An installed floors library from before family aliases (2026-12-21) has no matcher; its policy names exact ids.
-  const floorsPath = path.join(path.dirname(libraryPath), "acef-review-floors.js");
-  const floorsLibrary = exists(floorsPath) ? require(floorsPath) : {};
+  // An installation from before family aliases (2026-12-21) has no matcher, and its policy names exact ids.
+  const { routingSelectionFor, dispatchModelMatches = (expected, model) => model === expected.model } = require(selectionPath);
   return {
     policy,
     resolveActorRuntime: library.resolveActorRuntime,
     routingSelectionFor,
-    dispatchModelMatches: floorsLibrary.dispatchModelMatches || ((expected, model) => model === expected.model),
+    dispatchModelMatches,
     modelIdSource: library.MODEL_ID_SOURCE || "[A-Za-z0-9._-]+",
   };
 }

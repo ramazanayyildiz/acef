@@ -34,8 +34,7 @@ const { buildAssuranceRequirements } = require("./lib/acef-assurance-requirement
 const { staticReuseInputFingerprint } = require("./lib/acef-evidence-reuse-contract");
 const routingLibrary = require("./lib/acef-model-routing");
 const { loadModelRoutingPolicy, resolveActorRuntime, resolveRoleRuntime, validateProviderMapping } = routingLibrary;
-const { requireRunRoutingSupport, routingSelectionFor } = require("./lib/acef-routing-selection");
-const { recordModelArgument, recordedModelProblem } = require("./lib/acef-review-floors");
+const { familyFloor, recordModelArgument, recordedModelProblem, requireRunRoutingSupport, routingSelectionFor } = require("./lib/acef-routing-selection");
 
 // Policy record plus the run's routing selection (per-role overrides and exemptions), through the compatibility gate.
 function runRouting(repo, activeRun) {
@@ -1324,14 +1323,17 @@ function writeActiveRunRecovery(opts) {
     maxLines: 120,
     updatedAt: now,
   };
+  const judgeRouting = runRouting(opts.repo, recoveredRun);
+  const judgeRuntime = resolveRoleRuntime(judgeRouting.record, "process-judge", judgeRouting.selection);
+  const judgeModel = familyFloor(judgeRuntime) ? ` --model ${recordModelArgument(judgeRuntime)}` : "";
   const recoveredScope = {
     ...workerScope,
     phase: "recovery-review",
     workerId: reviewerId,
     allowedPaths: [...new Set([...redTests, ...productPaths, ...productTestPaths])].sort(),
     allowedCommands: [
-      `.acef/bin/acef-state recovery-review --repo . --actor ${reviewerId} --session-id /root/${reviewerId} --verdict PASS`,
-      `.acef/bin/acef-state recovery-review --repo . --actor ${reviewerId} --session-id /root/${reviewerId} --verdict REPLAN`,
+      `.acef/bin/acef-state recovery-review --repo . --actor ${reviewerId} --session-id /root/${reviewerId}${judgeModel} --verdict PASS`,
+      `.acef/bin/acef-state recovery-review --repo . --actor ${reviewerId} --session-id /root/${reviewerId}${judgeModel} --verdict REPLAN`,
     ],
     canEditLedger: false,
     canSpawnAgents: false,

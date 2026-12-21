@@ -47,6 +47,20 @@ function armObjectiveHeartbeat() {
   return before;
 }
 
+// Runs `check` on a throwaway copy of the test repo whose active run routes to anthropic; the main flow stays on openai.
+function withAnthropicCopy(check) {
+  const copy = fs.mkdtempSync(path.join(os.tmpdir(), "acef-capsule-supervisor-anthropic-"));
+  try {
+    fs.cpSync(tmp, copy, { recursive: true });
+    const activeRunPath = path.join(copy, "docs", "ai", "ACEF_ACTIVE_RUN.json");
+    const activeRun = JSON.parse(fs.readFileSync(activeRunPath, "utf8"));
+    fs.writeFileSync(activeRunPath, `${JSON.stringify({ ...activeRun, routingProvider: "anthropic" }, null, 2)}\n`);
+    check(copy);
+  } finally {
+    fs.rmSync(copy, { recursive: true, force: true });
+  }
+}
+
 function assertObjectiveHeartbeat(before, label) {
   const after = readJson(objectiveRelativePath).progress.activeControlSeconds;
   if (after < before + 9 || after > before + 13) {
@@ -386,6 +400,30 @@ try {
     || fs.existsSync(path.join(tmp, "docs", "ai", "actors", "acef_story_capsule_code_review.json"))) {
     throw new Error("Code Review accepted or partially persisted a runtime outside the calibrated role floor");
   }
+  withAnthropicCopy((copy) => {
+    // Patch Assurance is routed to the family alias opus: the capsule asks for the exact id and only that is recorded.
+    const actor = "acef_story_capsule_patch_assurance";
+    fs.rmSync(path.join(copy, "docs", "ai", "capsules", "story-capsule-patch-assurance.json"));
+    const inCopy = (args) => cp.spawnSync(process.execPath, [state, ...args], { cwd: copy, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+    const written = inCopy(["review-capsule", "--repo", copy, "--id", "story-capsule-patch-assurance", "--role", "patch-assurance", "--actor", actor,
+      "--base-commit", reviewBase, "--red-evidence", "story_capsule-red-correction1", "--green-evidence", "capsule-green"]);
+    const capsule = written.status === 0
+      ? fs.readFileSync(path.join(copy, "docs", "ai", "capsules", "story-capsule-patch-assurance.json"), "utf8") : written.stderr;
+    if (!capsule.includes("--model <exact-model-id-that-ran> --effort high")) throw new Error(`anthropic review capsule names no exact id: ${capsule.slice(0, 400)}`);
+    const report = path.join(copy, "docs", "ai", "reports", `${actor}.json`);
+    const record = path.join(copy, "docs", "ai", "actors", `${actor}.json`);
+    const result = (model) => inCopy(["review-result", "--repo", copy, "--actor", actor, "--model", model, "--effort", "high", "--verdict", "PASS"]);
+    for (const [model, reason] of [["opus", "is a family alias"], ["<exact-model-id-that-ran>", "is not an exact opus id"], ["claude-sonnet-5-5", "is not an exact opus id"]]) {
+      const refused = result(model);
+      if (refused.status === 0 || !refused.stderr.includes(reason) || fs.existsSync(report) || fs.existsSync(record)) {
+        throw new Error(`review-result accepted or partially persisted ${model}: ${refused.stderr}`);
+      }
+    }
+    const accepted = result("claude-opus-5-6");
+    if (accepted.status !== 0 || JSON.parse(fs.readFileSync(record, "utf8")).model !== "claude-opus-5-6") {
+      throw new Error(`review-result did not record the exact model id: ${accepted.stderr}`);
+    }
+  });
   const beforeReviewResult = armObjectiveHeartbeat();
   stateRun(["review-result", "--repo", tmp, "--actor", "acef_story_capsule_code_review",
     "--model", "gpt-6.1-sol", "--effort", "medium", "--verdict", "PASS"]);
@@ -520,6 +558,12 @@ try {
     || !epicDispatch.action.decisionCommands.REPLAN.includes("--verdict REPLAN")) {
     throw new Error("supervisor did not compile the one-shot Epic Judge registration and terminal commands");
   }
+  withAnthropicCopy((copy) => {
+    const action = JSON.parse(run(process.execPath, [supervisor, "--repo", copy], { cwd: copy })).action;
+    if (!action.registrationCommand?.includes("--model <exact-model-id-that-ran> --effort high")) {
+      throw new Error(`anthropic Epic Judge registration does not ask for the exact model id: ${JSON.stringify(action).slice(0, 600)}`);
+    }
+  });
   const beforeEpicActor = armObjectiveHeartbeat();
   stateRun(["actor", "--repo", tmp, "--id", "acef_epic_process_judge", "--story", "Epic closeout",
     "--phase", "epic-process-judge", "--role", "process-judge", "--client", "codex",

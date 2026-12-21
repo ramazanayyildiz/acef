@@ -34,7 +34,8 @@ Effort always comes from the role's `reasoningTier`, whichever step picked the m
 ACEF release. Dispatch with the alias or with an exact Opus id. The actor or review record carries the exact id that
 ran, never the alias: for admitted roles `acef-state` refuses to write the alias and the validator refuses to read it;
 a slice review writes the exact id in its `Model:` line. Commands that ACEF prints for such a role carry
-`--model <exact-model-id-that-ran>` for the recorder to fill in.
+`--model <exact-model-id-that-ran>` for the recorder to fill in; an actor registered before it starts names the exact
+id it is dispatched with. The id is the recorder's claim: ACEF does not read it from the model provider.
 
 Development stays on Sonnet unless a host overrides it. This matches the table below: critical development may stay
 on Sonnet when an Opus review follows, and Patch Assurance and the Judges are that review.

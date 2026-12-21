@@ -8,7 +8,8 @@
 
 const path = require("node:path");
 const routing = require("./acef-model-routing");
-const { REVIEW_ROLES, loadReviewFloors, policyFloorViolations, formatViolations } = require("./acef-review-floors");
+const floorsLibrary = require("./acef-review-floors");
+const { REVIEW_ROLES, loadReviewFloors, policyFloorViolations, formatViolations } = floorsLibrary;
 
 const REQUIRED_LIBRARY_VERSION = 3;
 
@@ -66,8 +67,27 @@ function routingSelectionFor(policyRecord, activeRun, library = routing, floorsL
   return activeRun?.routingProvider || null;
 }
 
+// The family-alias functions of acef-review-floors.js (2026-12-21), which a host may have kept in an older version. An
+// older copy still serves a run whose model is an exact id; for a family alias it throws instead of guessing.
+function aliasFunction(name, forExactId, library = floorsLibrary) {
+  if (typeof library[name] === "function") return library[name];
+  return (runtime, model) => {
+    if (loadReviewFloors().record.providers?.[runtime.provider]?.familyFloors?.[runtime.model]) {
+      const error = new Error(`installed floors library ${path.join(__dirname, "acef-review-floors.js")} predates family aliases `
+        + `but the run routes to ${runtime.model}; restore the ACEF copy and run update-acef-installation`);
+      error.code = "ACEF_ROUTING_LIBRARY_STALE";
+      throw error;
+    }
+    return forExactId(runtime, model);
+  };
+}
+
 module.exports = {
   REQUIRED_LIBRARY_VERSION,
+  dispatchModelMatches: aliasFunction("dispatchModelMatches", (runtime, model) => model === runtime.model),
+  familyFloor: aliasFunction("familyFloor", () => null),
+  recordModelArgument: aliasFunction("recordModelArgument", (runtime) => runtime.model),
+  recordedModelProblem: aliasFunction("recordedModelProblem", (runtime, model) => (model === runtime.model ? null : `${model || "no model"} is not ${runtime.model}`)),
   libraryIsCurrent,
   requireRunRoutingSupport,
   routingSelectionFor,
