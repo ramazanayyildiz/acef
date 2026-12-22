@@ -35,7 +35,9 @@ const { inspectRunAuthorization } = require("./lib/acef-run-authorization");
 const { pendingTransactionPath } = require("./lib/acef-state-transaction");
 const { collectRunAttempts } = require("./lib/acef-invocation-ledger");
 const { loadModelRoutingPolicy, resolveActorRuntime } = require("./lib/acef-model-routing");
-const { recordedModelProblem, routingSelectionFor } = require("./lib/acef-routing-selection");
+const {
+  capsuleRoutingRole, isCapsuleRouted, recordedModelProblem, routingSelectionFor, savedRuntimeProblem,
+} = require("./lib/acef-routing-selection");
 const { productReviewFailures } = require("./lib/acef-product-review");
 const { globTreeDigest, unquotedTreePath } = require("./lib/acef-scoped-tree");
 const { recoveredStoryCloseBindingFailures } = require("./lib/acef-story-close");
@@ -2451,6 +2453,13 @@ function isFourActorV3EpicClose(activeRun) {
     && ["closeout", "epicprocessjudge"].includes(canonicalPhase(activeRun.activePhase));
 }
 
+// Model and effort of a saved actor on a capsule-supervisor Full run, held to what acef-state binds when it writes one.
+function capsuleRuntimeFailures(repoRoot, activeRun, actor, label) {
+  if (!isCapsuleRouted(activeRun)) return [];
+  const problem = savedRuntimeProblem(repoRoot, activeRun, capsuleRoutingRole(canonicalPhase(actor.phase), activeRun.scopeUnit), actor);
+  return problem ? [`${label}: ${problem}`] : [];
+}
+
 function checkTypedActorSeparation(repoRoot, activeRun) {
   const productReview = activeRun.workflowId === "lightweight" && activeRun.productReviewContract === "running-product-review-v1";
   const actorFiles = jsonRecords(path.join(repoRoot, "docs", "ai", "actors"));
@@ -2505,6 +2514,7 @@ function checkTypedActorSeparation(repoRoot, activeRun) {
         failures.push(`${phase}: ${error.message}`);
       }
     }
+    failures.push(...capsuleRuntimeFailures(repoRoot, activeRun, actor, phase));
     const commitError = ancestorCommitError(repoRoot, actor.inputCommit, `actor ${actor.actorInstanceId}`);
     if (commitError) failures.push(commitError);
   }
@@ -2767,6 +2777,7 @@ function gateDeciderIntegrityFailures(repoRoot, activeRun, gate) {
     if (normalizedScope(actor.story) !== normalizedScope(activeRun.activeStory)) {
       failures.push(`gate actor ${gate.decidedBy} story mismatch`);
     }
+    failures.push(...capsuleRuntimeFailures(repoRoot, activeRun, actor, "Epic Process Judge"));
     if (activeRun.workflowId === "lightweight" && activeRun.productReviewContract === "running-product-review-v1") {
       const developers = actorRecordsForStory(repoRoot, activeRun.activeStory).filter((entry) => entry.runId === activeRun.runId && canonicalPhase(entry.phase) === "development");
       if (actor.runId !== activeRun.runId || canonicalPhase(actor.phase) !== "codereview" || !actor.sessionId || !developers.length || developers.some((entry) => !entry.sessionId || entry.sessionId === actor.sessionId)) failures.push("product gate requires the same-run independent Code Review session");
@@ -2956,6 +2967,15 @@ function deterministicGateRecordIntegrityFailures(repoRoot, activeRun, gate) {
       if (JSON.stringify(actor.storyInventory) !== JSON.stringify(activeRun.expectedStories)) failures.push(`${role} actor frozen story inventory mismatch`);
       if (normalizedScope(actor.story) !== normalizedScope(activeRun.activeStory)) failures.push(`${role} actor story mismatch`);
       if (canonicalPhase(actor.phase) !== phase) failures.push(`${role} actor phase mismatch`);
+      failures.push(...capsuleRuntimeFailures(repoRoot, activeRun, actor, role));
+    } catch (error) {
+      failures.push(error.message);
+    }
+  }
+  if (gate.processJudge) {
+    // Here, not with the other conditional Judge bindings, so the Epic aggregate replays it too.
+    try {
+      failures.push(...capsuleRuntimeFailures(repoRoot, activeRun, actorRecordById(repoRoot, gate.processJudge.actorId), "conditional Process Judge"));
     } catch (error) {
       failures.push(error.message);
     }

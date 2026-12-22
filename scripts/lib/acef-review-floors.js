@@ -16,8 +16,9 @@ const path = require("node:path");
 const REVIEW_ROLES = Object.freeze(["code-review", "patch-assurance", "process-judge", "epic-process-judge"]);
 const FLOORS_SCHEMA = "acef.model-review-floors.v1";
 const MODEL_ID = /^[A-Za-z0-9._:/-]+$/;
-// An exact id: <prefix>-<major>[-<minor>][-<yyyymmdd>]. A date never reads as a minor version.
-const VERSIONED_ID = /^(.+?)-(\d{1,2})(?:-(\d{1,2}))?(?:-\d{8})?$/;
+// An exact id: <prefix>-<major>[-<minor>][-<yyyymmdd>]. A date never reads as a minor version. Versions carry no leading
+// zero and the date must exist in the calendar; anything else is not an exact id.
+const VERSIONED_ID = /^(.+?)-([1-9]\d?)(?:-(0|[1-9]\d?))?(?:-(\d{4})(\d{2})(\d{2}))?$/;
 
 function floorError(message, details = {}) {
   const error = new Error(message);
@@ -26,9 +27,15 @@ function floorError(message, details = {}) {
   return error;
 }
 
+function isCalendarDate(year, month, day) {
+  const date = new Date(`${year}-${month}-${day}T00:00:00Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(`${year}-${month}-${day}`);
+}
+
 function versionedId(model) {
   const match = VERSIONED_ID.exec(String(model || ""));
-  return match ? { prefix: match[1], major: Number(match[2]), minor: Number(match[3] || 0) } : null;
+  if (!match || (match[4] && !isCalendarDate(match[4], match[5], match[6]))) return null;
+  return { prefix: match[1], major: Number(match[2]), minor: Number(match[3] || 0) };
 }
 
 function olderVersion(left, right) {

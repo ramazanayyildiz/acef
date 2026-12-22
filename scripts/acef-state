@@ -34,7 +34,9 @@ const { buildAssuranceRequirements } = require("./lib/acef-assurance-requirement
 const { staticReuseInputFingerprint } = require("./lib/acef-evidence-reuse-contract");
 const routingLibrary = require("./lib/acef-model-routing");
 const { loadModelRoutingPolicy, resolveActorRuntime, resolveRoleRuntime, validateProviderMapping } = routingLibrary;
-const { familyFloor, recordModelArgument, recordedModelProblem, requireRunRoutingSupport, routingSelectionFor } = require("./lib/acef-routing-selection");
+const {
+  capsuleRoutingRole, familyFloor, isCapsuleRouted: capsuleRuntime, recordModelArgument, recordedModelProblem, requireRunRoutingSupport, routingSelectionFor,
+} = require("./lib/acef-routing-selection");
 
 // Policy record plus the run's routing selection (per-role overrides and exemptions), through the compatibility gate.
 function runRouting(repo, activeRun) {
@@ -1671,14 +1673,7 @@ function writeActor(opts) {
     }
   }
   if (capsuleRuntime(activeRun)) {
-    const actorPhase = canonicalGatePhase(opts.phase);
-    const routingRole = actorPhase === "atdd" ? "atdd"
-      : actorPhase === "development" ? "development"
-        : actorPhase === "codereview" ? "code-review"
-          : actorPhase === "patchassurance" ? "patch-assurance"
-            : actorPhase === "epicprocessjudge" ? "epic-process-judge"
-              : actorPhase === "processjudge" && activeRun.scopeUnit === "epic" ? "epic-process-judge"
-              : actorPhase === "processjudge" ? "process-judge" : null;
+    const routingRole = capsuleRoutingRole(canonicalGatePhase(opts.phase), activeRun.scopeUnit);
     if (!routingRole) throw new Error(`capsule-supervisor-v1 cannot route semantic actor phase ${opts.phase}`);
     const capsuleRouting = runRouting(opts.repo, activeRun);
     const routing = resolveRoleRuntime(capsuleRouting.record, routingRole, capsuleRouting.selection);
@@ -2520,10 +2515,6 @@ function normalizedScope(value) {
 
 function normalizedActorToken(value) {
   return String(value || "").toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
-}
-
-function capsuleRuntime(activeRun) {
-  return ["capsule-supervisor-v1", "capsule-supervisor-v2"].includes(activeRun?.runtimeContract);
 }
 
 function capsuleActorPrefix(activeRun, story = activeRun?.activeStory) {

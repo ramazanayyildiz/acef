@@ -175,6 +175,55 @@ try {
   }
   const closeAction = JSON.parse(must(path.join(root, "scripts", "acef-supervisor"), ["--repo", tmp])).action;
   if (closeAction.type !== "commit-story-close" || !closeAction.packagePaths.length) throw new Error("supervisor did not produce recovered close package");
+  // Replay (PR #43 review R2, P2-1): the validator holds the saved Judge to the runtime recovery-review binds. Each case
+  // edits a throwaway copy with the close package staged, so precommit-gate runs its closing checks.
+  const replayRecovery = ({ actor = {}, pin = null, runFields = {} }, refusal = null) => {
+    const copy = fs.mkdtempSync(path.join(os.tmpdir(), "acef-dispatch-recovery-replay-"));
+    try {
+      fs.cpSync(tmp, copy, { recursive: true });
+      const edit = (relativePath, change) => {
+        const target = path.join(copy, relativePath);
+        fs.writeFileSync(target, `${JSON.stringify(change(JSON.parse(fs.readFileSync(target, "utf8"))), null, 2)}\n`);
+      };
+      edit(`docs/ai/actors/${judgeId}.json`, (record) => ({ ...record, ...actor }));
+      edit("docs/ai/ACEF_ACTIVE_RUN.json", (record) => ({ ...record, ...runFields }));
+      if (pin) edit(".acef/model-routing-policy.json", (policy) => { policy.providers.anthropic.roleModels["process-judge"] = pin; return policy; });
+      fs.copyFileSync(path.join(root, "method", "control-dosing.json"), path.join(copy, ".acef", "control-dosing.json"));
+      fs.writeFileSync(path.join(copy, "docs/ai/ACEF_run.md"), ["# Run", "", "## Lean Evidence Contract", "status: PASS", "scope: Story 4.1",
+        "worker_context: bounded", "fork_context: false", `worker_report: docs/ai/judges/${judgeId}-decision.json`,
+        `review_report: docs/ai/judges/${judgeId}-decision.json`, `process_judge_report: docs/ai/judges/${judgeId}-decision.json`,
+        "session_handoff_updated: yes", "raw_output_policy: artifact-only", "diff_policy: targeted", "test_output_policy: summary-only",
+        "search_output_policy: summarized", ""].join("\n"));
+      const staged = cp.spawnSync("git", ["add", "-f", "--", ...closeAction.packagePaths], { cwd: copy, encoding: "utf8" });
+      if (staged.status !== 0) throw new Error(`replay copy could not stage its close package: ${staged.stderr}`);
+      for (const check of ["gate-decider", "gate-verdict", "precommit-gate"]) {
+        const replayed = cp.spawnSync(path.join(root, "scripts", "acef-process-validator"), ["--repo", copy, "--check", check], { cwd: copy, encoding: "utf8" });
+        const output = `${replayed.stdout}${replayed.stderr}`;
+        const label = `${check} replay of ${JSON.stringify({ actor, pin, runFields })}`;
+        if (refusal ? replayed.status === 0 || !output.includes(`FAIL ${check}`) || !refusal.test(output) : replayed.status !== 0 || !output.includes(`PASS ${check}`)) {
+          throw new Error(`${label} should ${refusal ? `fail with ${refusal}` : "pass"}: ${output}`);
+        }
+        if (!refusal && check === "precommit-gate" && !output.includes("gate-decider, gate-verdict")) throw new Error(`${label} did not run the closing checks: ${output}`);
+      }
+    } finally {
+      fs.rmSync(copy, { recursive: true, force: true });
+    }
+  };
+  const aliasOverride = { routingRoleModels: { "process-judge": "opus" } };
+  replayRecovery({});
+  replayRecovery({ pin: "claude-opus-5-6" });
+  replayRecovery({ pin: "claude-opus-5-6", runFields: aliasOverride });
+  replayRecovery({ actor: { model: "claude-opus-5-5" } });
+  replayRecovery({ actor: { model: "claude-opus-5-5" }, pin: "claude-opus-5-6",
+    runFields: { ...aliasOverride, routingRoleModelExemptions: { "process-judge": "owner Ram 2026-12-22 trial" } } });
+  for (const [change, refusal] of [
+    [{ actor: { model: "opus" } }, /recovery Process Judge: actor runtime must be opus\/high, got opus\/high \(opus is a family alias; record the exact model id/],
+    [{ actor: { model: "claude-opus-5-4" } }, /got claude-opus-5-4\/high \(claude-opus-5-4 is not an exact opus id \(claude-opus-5-5 or newer\)\)/],
+    [{ actor: { model: "claude-opus-5-5" }, pin: "claude-opus-5-6" }, /got claude-opus-5-5\/high \(claude-opus-5-5 is not claude-opus-5-6\)/],
+    [{ actor: { model: "claude-opus-5-5" }, pin: "claude-opus-5-6", runFields: aliasOverride }, /claude-opus-5-5 is not an exact opus id \(claude-opus-5-6 or newer\)/],
+    [{ actor: { model: null } }, /got null\/high \(no model is not an exact opus id/],
+    [{ actor: { reasoningEffort: "medium" } }, /actor runtime must be opus\/high, got claude-opus-5-6\/medium/],
+  ]) replayRecovery(change, refusal);
   must("git", ["add", "-f", "--", ...closeAction.packagePaths]);
   must("git", ["commit", "-qm", "chore: close recovered story", "--", ...closeAction.packagePaths]);
   const transitionAction = JSON.parse(must(path.join(root, "scripts", "acef-supervisor"), ["--repo", tmp])).action;

@@ -1650,7 +1650,7 @@ try {
     actorInstanceId: "epic-1-judge", runId: "RUN-epic-close", fullFlowContract: "four-actor-v3",
     storyInventory: ["Story 1.1"],
     story: "Epic 1", phase: "epic-process-judge", role: "epic-process-judge",
-    client: "codex", inputCommit: head, allowedContextProfile: "epic-judge",
+    client: "codex", model: "gpt-6.1-sol", reasoningEffort: "high", inputCommit: head, allowedContextProfile: "epic-judge",
   }, null, 2));
   const epicEvidenceCommand = "node epic-integration.js";
   const epicEvidenceArtifact = path.join(tmp, "docs", "ai", "reports", "epic-1-integration.log");
