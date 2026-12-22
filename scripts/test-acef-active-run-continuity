@@ -171,7 +171,7 @@ const nextJson = (repo, args = []) => {
     "--routing-provider", "anthropic", ...extra]);
   const down = reviewRun("--routing-role-model", "patch-assurance=claude-sonnet-5-5");
   assert.equal(down.status, 1, "a review-role downgrade was recorded without an exemption");
-  assert.match(down.stderr, /below the review floor claude-opus-5-5/);
+  assert.match(down.stderr, /below the review floor opus/);
   const unknown = reviewRun("--routing-role-model", "code-review=claude-mystery-9");
   assert.equal(unknown.status, 1, "an unranked review model was recorded");
   assert.match(unknown.stderr, /not in the ACEF modelRank for anthropic/);
@@ -190,7 +190,7 @@ const nextJson = (repo, args = []) => {
   assert.deepEqual(record.routingRoleModelExemptions, { "patch-assurance": "owner Ram 2026-10-27 cost trial" }, "exemption must be stored on the run");
   const status = nextJson(repo).active_state.runtime;
   assert.deepEqual([status.model, status.model_source, status.review_floor, status.exemption],
-    ["claude-sonnet-5-5", "run-override", "claude-opus-5-5", "owner Ram 2026-10-27 cost trial"], "acef-next shows the exemption");
+    ["claude-sonnet-5-5", "run-override", "opus", "owner Ram 2026-10-27 cost trial"], "acef-next shows the exemption");
   const clearExemption = reviewRun("--routing-role-model-exemption", "patch-assurance:");
   assert.equal(clearExemption.status, 1, "clearing the exemption while the downgrade stays must fail");
   assert.match(clearExemption.stderr, /below the review floor/);
@@ -201,6 +201,48 @@ const nextJson = (repo, args = []) => {
   assert.ok(blocked.blockers.some((entry) => /model routing: .*unknown role reviewer/.test(entry)), "acef-next must block");
   assert.equal(blocked.status, "blocked");
   console.log("review floors ok");
+}
+
+// ---------- model alias: the policy says opus, the actor record carries the exact id that ran ----------
+{
+  const repo = initRepo();
+  const start = run(repo, [...base("RUN-a"), "--phase", "code-review", "--worker-role", "patch-assurance", "--routing-provider", "anthropic"]);
+  assert.equal(start.status, 0, `${start.stdout}${start.stderr}`);
+  const runtime = nextJson(repo).active_state.runtime;
+  assert.deepEqual([runtime.model, runtime.review_floor], ["opus", "opus"]);
+  assert.match(runtime.record_model, /exact id that ran \(claude-opus-5-5 or newer\)/);
+  const actor = (id, ...model) => run(repo, ["actor", "--id", id, "--story", "Story cont", "--phase", "patch-assurance", "--role", "patch-assurance",
+    "--client", "claude-code", ...model, "--effort", "high", "--context-profile", "patch-assurance"]);
+  for (const [id, model, reason] of [["pa-alias", ["--model", "opus"], /opus is a family alias; record the exact model id that ran/],
+    ["pa-old", ["--model", "claude-opus-5-4"], /claude-opus-5-4 is not an exact opus id/],
+    ["pa-sonnet", ["--model", "claude-sonnet-5-5"], /claude-sonnet-5-5 is not an exact opus id/],
+    ["pa-none", [], /no model is not an exact opus id/]]) {
+    const refused = actor(id, ...model);
+    assert.equal(refused.status, 1, `${id} was recorded`);
+    assert.match(refused.stderr, reason);
+    assert.equal(fs.existsSync(path.join(repo, "docs", "ai", "actors", `${id}.json`)), false);
+  }
+  const recorded = actor("pa-exact", "--model", "claude-opus-5-6");
+  assert.equal(recorded.status, 0, `${recorded.stdout}${recorded.stderr}`);
+  assert.equal(json(repo, "docs/ai/actors/pa-exact.json").model, "claude-opus-5-6");
+
+  // A host pin on a newer exact id holds when the run overrides the role with the alias.
+  const pinned = JSON.parse(fs.readFileSync(path.join(sourceRoot, "method", "model-routing-policy-v1.json"), "utf8"));
+  pinned.providers.anthropic.roleModels["patch-assurance"] = "claude-opus-5-6";
+  write(repo, "docs/ai/ACEF_MODEL_ROUTING_POLICY.json", pinned);
+  const override = run(repo, [...base("RUN-a"), "--phase", "code-review", "--worker-role", "patch-assurance", "--routing-provider", "anthropic",
+    "--routing-role-model", "patch-assurance=opus"]);
+  assert.equal(override.status, 0, `${override.stdout}${override.stderr}`);
+  const pinnedRuntime = nextJson(repo).active_state.runtime;
+  assert.deepEqual([pinnedRuntime.model, pinnedRuntime.model_source], ["opus", "run-override"]);
+  assert.match(pinnedRuntime.record_model, /exact id that ran \(claude-opus-5-6 or newer\)/);
+  const belowPin = actor("pa-below-pin", "--model", "claude-opus-5-5");
+  assert.equal(belowPin.status, 1, "an id below the host pin was recorded");
+  assert.match(belowPin.stderr, /claude-opus-5-5 is not an exact opus id \(claude-opus-5-6 or newer\)/);
+  assert.equal(fs.existsSync(path.join(repo, "docs", "ai", "actors", "pa-below-pin.json")), false);
+  const atPin = actor("pa-at-pin", "--model", "claude-opus-5-6");
+  assert.equal(atPin.status, 0, `${atPin.stdout}${atPin.stderr}`);
+  console.log("model alias record ok");
 }
 
 // ---------- an older routing library kept by the host fails loudly ----------
@@ -250,5 +292,36 @@ const nextJson = (repo, args = []) => {
   assert.match(cheapActor.stderr, /below the ACEF floor[\s\S]*patch-assurance: gpt-cheap is not in the ACEF modelRank for openai/);
   assert.match(oldNext().active_state.runtime.error, /predates per-role models/);
   console.log("older routing library ok");
+
+  // A host-kept floors library from before family aliases, next to the current routing library: exact ids still work,
+  // a role routed to the alias fails with an error that names the library.
+  fs.copyFileSync(path.join(sourceRoot, "scripts", "lib", "acef-model-routing.js"), path.join(bin, "lib", "acef-model-routing.js"));
+  fs.writeFileSync(path.join(bin, "lib", "acef-review-floors.js"),
+    cp.execFileSync("git", ["show", "9eff7d7:scripts/lib/acef-review-floors.js"], { cwd: sourceRoot, encoding: "utf8" }));
+  write(repo, ".acef/model-routing-policy.json", fs.readFileSync(path.join(sourceRoot, "method", "model-routing-policy-v1.json"), "utf8"));
+  assert.equal(oldState([...base("RUN-o"), "--phase", "development", "--routing-provider", "openai"]).status, 0);
+  const shipped = JSON.parse(fs.readFileSync(path.join(sourceRoot, "method", "model-routing-policy-v1.json"), "utf8"));
+  const exactId = shipped.providers.openai.models[shipped.roles.development.executionClass];
+  const exactActor = oldState(actorArgs("dev-exact", exactId));
+  assert.equal(exactActor.status, 0, exactActor.stderr);
+  const wrongActor = oldState(actorArgs("dev-wrong", "other-model-1"));
+  assert.ok(wrongActor.status === 1 && wrongActor.stderr.includes(`other-model-1 is not ${exactId}`), wrongActor.stderr);
+  const aliasRun = oldState([...base("RUN-o"), "--phase", "code-review", "--worker-role", "patch-assurance", "--routing-provider", "anthropic"]);
+  assert.equal(aliasRun.status, 0, aliasRun.stderr);
+  const aliasActor = oldState(["actor", "--id", "pa-old-floors", "--story", "Story cont", "--phase", "patch-assurance", "--role", "patch-assurance",
+    "--client", "claude-code", "--model", "claude-opus-5-6", "--effort", "high", "--context-profile", "patch-assurance"]);
+  assert.equal(aliasActor.status, 1, "an older floors library judged a family alias");
+  assert.match(aliasActor.stderr, /acef-review-floors\.js predates family aliases but the run routes to opus; .*update-acef-installation/);
+  assert.match(oldNext().active_state.runtime.error, /predates family aliases/);
+  // An exact Opus pin on a review role fails closed too: the older library cannot rank it against the opus floor.
+  const oldPin = structuredClone(shipped);
+  oldPin.providers.anthropic.roleModels["patch-assurance"] = "claude-opus-5-5";
+  write(repo, ".acef/model-routing-policy.json", oldPin);
+  assert.match(oldNext().active_state.runtime.error, /patch-assurance=claude-opus-5-5 is not in the ACEF modelRank for anthropic/);
+  // A Sonnet role on the same policy keeps working.
+  assert.equal(oldState([...base("RUN-o"), "--phase", "development", "--routing-provider", "anthropic"]).status, 0);
+  const sonnetActor = oldState(actorArgs("dev-sonnet", "claude-sonnet-5-5"));
+  assert.equal(sonnetActor.status, 0, sonnetActor.stderr);
+  console.log("older floors library ok");
 }
 console.log("acef active-run continuity tests passed");

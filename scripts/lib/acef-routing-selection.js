@@ -8,7 +8,8 @@
 
 const path = require("node:path");
 const routing = require("./acef-model-routing");
-const { REVIEW_ROLES, loadReviewFloors, policyFloorViolations, formatViolations } = require("./acef-review-floors");
+const floorsLibrary = require("./acef-review-floors");
+const { REVIEW_ROLES, loadReviewFloors, policyFloorViolations, formatViolations } = floorsLibrary;
 
 const REQUIRED_LIBRARY_VERSION = 3;
 
@@ -66,8 +67,69 @@ function routingSelectionFor(policyRecord, activeRun, library = routing, floorsL
   return activeRun?.routingProvider || null;
 }
 
+// The family-alias functions of acef-review-floors.js (2026-12-21), which a host may have kept in an older version. Next
+// to an older copy an exact Sonnet or OpenAI id still works and a family alias throws here instead of being guessed. An
+// exact Opus pin on Patch Assurance or a Judge fails earlier: the older copy cannot rank it against the opus floor.
+function aliasFunction(name, forExactId, library = floorsLibrary) {
+  if (typeof library[name] === "function") return library[name];
+  return (runtime, model) => {
+    if (loadReviewFloors().record.providers?.[runtime.provider]?.familyFloors?.[runtime.model]) {
+      const error = new Error(`installed floors library ${path.join(__dirname, "acef-review-floors.js")} predates family aliases `
+        + `but the run routes to ${runtime.model}; restore the ACEF copy and run update-acef-installation`);
+      error.code = "ACEF_ROUTING_LIBRARY_STALE";
+      throw error;
+    }
+    return forExactId(runtime, model);
+  };
+}
+
+const recordedModelProblem = aliasFunction("recordedModelProblem", (runtime, model) => (model === runtime.model ? null : `${model || "no model"} is not ${runtime.model}`));
+
+// Full runs with a capsule-supervisor runtime contract route every semantic actor. A Full run without one predates
+// routing: no writer bound its actors to a model, so replay does not check them either.
+function isCapsuleRouted(activeRun) {
+  return ["capsule-supervisor-v1", "capsule-supervisor-v2"].includes(activeRun?.runtimeContract);
+}
+
+// The routing role of a capsule actor, from its canonical phase and the run's scope (not from the recorded role: an Epic
+// Judge records role process-judge). acef-state binds the actor with it and the validator replays with it; each passes its
+// own canonical phase, and they differ only on spellings the gate checks refuse.
+function capsuleRoutingRole(phase, scopeUnit) {
+  if (phase === "processjudge" && scopeUnit === "epic") return "epic-process-judge";
+  return {
+    atdd: "atdd",
+    development: "development",
+    codereview: "code-review",
+    patchassurance: "patch-assurance",
+    epicprocessjudge: "epic-process-judge",
+    processjudge: "process-judge",
+  }[phase] || null;
+}
+
+// Replay of a saved actor: null when its model and effort are what the writer would bind for `routingRole` under the
+// run's routing, otherwise the reason. A role or policy that cannot be resolved is a reason too.
+function savedRuntimeProblem(repoRoot, activeRun, routingRole, actor) {
+  try {
+    if (!routingRole) return `capsule routing cannot classify actor phase ${actor.phase || "null"}`;
+    const policy = routing.loadModelRoutingPolicy(repoRoot).record;
+    const expected = routing.resolveRoleRuntime(policy, routingRole, routingSelectionFor(policy, activeRun));
+    const modelProblem = recordedModelProblem(expected, actor.model);
+    if (!modelProblem && actor.reasoningEffort === expected.reasoningEffort) return null;
+    return `actor runtime must be ${expected.model}/${expected.reasoningEffort}, got ${actor.model || "null"}/${actor.reasoningEffort || "null"}${modelProblem ? ` (${modelProblem})` : ""}`;
+  } catch (error) {
+    return error.message;
+  }
+}
+
 module.exports = {
   REQUIRED_LIBRARY_VERSION,
+  capsuleRoutingRole,
+  dispatchModelMatches: aliasFunction("dispatchModelMatches", (runtime, model) => model === runtime.model),
+  familyFloor: aliasFunction("familyFloor", () => null),
+  isCapsuleRouted,
+  recordModelArgument: aliasFunction("recordModelArgument", (runtime) => runtime.model),
+  recordedModelProblem,
+  savedRuntimeProblem,
   libraryIsCurrent,
   requireRunRoutingSupport,
   routingSelectionFor,

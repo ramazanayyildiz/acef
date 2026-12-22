@@ -4,7 +4,9 @@ const cp = require("node:child_process");
 const crypto = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
+const { savedRuntimeProblem } = require("./acef-routing-selection");
 const {
+  parseActiveRun,
   parseActiveRunRecovery,
   parseActorRecord,
   parseEvidenceManifest,
@@ -122,6 +124,10 @@ function recoveredStoryCloseBindingFailures(repo, gate) {
       || receipt.verification.result !== "PASS" || receipt.verification.exitCode !== 0) {
       failures.push("recovered story-close receipt, raw proof, Judge decision, actor, or gate hash binding is invalid");
     }
+    // recovery-review binds the Judge to the process-judge runtime of the active run.
+    const activeRun = parseActiveRun(path.join(repo, "docs", "ai", "ACEF_ACTIVE_RUN.json"));
+    const runtimeProblem = savedRuntimeProblem(repo, activeRun, "process-judge", actor);
+    if (runtimeProblem) failures.push(`recovery Process Judge: ${runtimeProblem}`);
   } catch (error) {
     failures.push(`recovered story-close package parse failed: ${error.message}`);
   }

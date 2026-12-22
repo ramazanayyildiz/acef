@@ -102,6 +102,22 @@ try {
   const mismatch = run(state, recoveryArgs);
   if (mismatch.status === 0 || !`${mismatch.stdout}${mismatch.stderr}`.includes("must match the active run")) throw new Error("recovery accepted a mismatched worker scope");
   write("docs/ai/ACEF_ACTIVE_WORKER_SCOPE.json", { ...scope, phase: "development", workerId: "legacy-atdd" });
+  // The same recovery on anthropic, in a throwaway copy: its Judge is the alias opus, so the bound scope commands ask
+  // for the exact id.
+  const anthropicCopy = fs.mkdtempSync(path.join(os.tmpdir(), "acef-dispatch-recovery-anthropic-"));
+  try {
+    fs.cpSync(tmp, anthropicCopy, { recursive: true });
+    const copyRunPath = path.join(anthropicCopy, "docs/ai/ACEF_ACTIVE_RUN.json");
+    fs.writeFileSync(copyRunPath, `${JSON.stringify({ ...JSON.parse(fs.readFileSync(copyRunPath, "utf8")), routingProvider: "anthropic" }, null, 2)}\n`);
+    const copied = cp.spawnSync(state, recoveryArgs.map((arg) => (arg === tmp ? anthropicCopy : arg)), { cwd: anthropicCopy, encoding: "utf8" });
+    const commands = copied.status === 0
+      ? JSON.parse(fs.readFileSync(path.join(anthropicCopy, "docs/ai/ACEF_ACTIVE_WORKER_SCOPE.json"), "utf8")).allowedCommands : [copied.stderr];
+    if (commands.length !== 2 || !commands.every((command) => command.includes(" --model <exact-model-id-that-ran> --verdict "))) {
+      throw new Error(`anthropic recovery scope does not ask for the exact model id: ${commands.join(" | ")}`);
+    }
+  } finally {
+    fs.rmSync(anthropicCopy, { recursive: true, force: true });
+  }
   must(state, recoveryArgs);
   active = read("docs/ai/ACEF_ACTIVE_RUN.json");
   const recoveredScope = read("docs/ai/ACEF_ACTIVE_WORKER_SCOPE.json");
@@ -110,6 +126,7 @@ try {
     || active.fullLedgerAccess !== "story-slice" || active.maxLines !== 120 || active.dispatchReadinessContract !== undefined) {
     throw new Error("recovery did not enter dedicated recovery review without binding the new contract");
   }
+  if (recoveredScope.allowedCommands.some((command) => command.includes("--model"))) throw new Error("an exact-id Judge does not need --model in its recovery scope");
   if (recoveredScope.phase !== "recovery-review" || !recoveredScope.workerId.endsWith("_recovery_process_judge")) throw new Error("recovery did not create the dedicated review scope");
   if (receipt.disposition !== "legacy-nonretroactive" || receipt.classification !== "imported-pre-upgrade-red"
     || receipt.canonicalEvidence !== false || receipt.requiresIndependentRecoveryReview !== true
@@ -134,13 +151,79 @@ try {
   const highPass = run(state, ["recovery-review", "--repo", tmp, "--actor", judgeId, "--session-id", `/root/${judgeId}`,
     "--verdict", "PASS", "--finding", "HIGH:R1:critical recovery concern"]);
   if (highPass.status === 0 || !`${highPass.stdout}${highPass.stderr}`.includes("cannot contain HIGH")) throw new Error("recovery PASS accepted HIGH finding");
-  must(state, ["recovery-review", "--repo", tmp, "--actor", judgeId, "--session-id", `/root/${judgeId}`, "--verdict", "PASS"]);
+  // On anthropic the Process Judge is the alias opus: the printed command asks for the exact id, and a refused review
+  // writes neither the immutable decision nor the actor record.
+  const openaiRun = read("docs/ai/ACEF_ACTIVE_RUN.json");
+  write("docs/ai/ACEF_ACTIVE_RUN.json", { ...openaiRun, routingProvider: "anthropic" });
+  const aliasAction = JSON.parse(must(path.join(root, "scripts", "acef-supervisor"), ["--repo", tmp])).action;
+  if (aliasAction.runtime.model !== "opus" || !aliasAction.decisionCommands.PASS.includes(" --model <exact-model-id-that-ran> --verdict PASS")
+    || recoverySupervisor.action.decisionCommands.PASS.includes("--model")) {
+    throw new Error(`supervisor recovery command does not ask for the exact model id: ${aliasAction.decisionCommands?.PASS}`);
+  }
+  for (const model of [[], ["--model", "opus"], ["--model", "claude-sonnet-5-5"]]) {
+    const refused = run(state, ["recovery-review", "--repo", tmp, "--actor", judgeId, "--session-id", `/root/${judgeId}`, "--verdict", "PASS", ...model]);
+    if (refused.status === 0 || !/recovery-review --model: /.test(`${refused.stdout}${refused.stderr}`)
+      || fs.existsSync(path.join(tmp, "docs/ai/judges", `${judgeId}-decision.json`)) || fs.existsSync(path.join(tmp, "docs/ai/actors", `${judgeId}.json`))) {
+      throw new Error(`recovery-review accepted or half-wrote model ${model[1] || "(none)"}: ${refused.stderr}`);
+    }
+  }
+  must(state, ["recovery-review", "--repo", tmp, "--actor", judgeId, "--session-id", `/root/${judgeId}`, "--verdict", "PASS", "--model", "claude-opus-5-6"]);
+  if (read(`docs/ai/actors/${judgeId}.json`).model !== "claude-opus-5-6") throw new Error("recovery Judge record lost the exact model id");
   for (const check of ["gate-decider", "gate-verdict", "precommit-gate"]) {
     const validation = must(path.join(root, "scripts", "acef-process-validator"), ["--repo", tmp, "--check", check]);
     if (!validation.includes(`PASS ${check}`)) throw new Error(`recovered close did not pass ${check}: ${validation}`);
   }
   const closeAction = JSON.parse(must(path.join(root, "scripts", "acef-supervisor"), ["--repo", tmp])).action;
   if (closeAction.type !== "commit-story-close" || !closeAction.packagePaths.length) throw new Error("supervisor did not produce recovered close package");
+  // Replay (PR #43 review R2, P2-1): the validator holds the saved Judge to the runtime recovery-review binds. Each case
+  // edits a throwaway copy with the close package staged, so precommit-gate runs its closing checks.
+  const replayRecovery = ({ actor = {}, pin = null, runFields = {} }, refusal = null) => {
+    const copy = fs.mkdtempSync(path.join(os.tmpdir(), "acef-dispatch-recovery-replay-"));
+    try {
+      fs.cpSync(tmp, copy, { recursive: true });
+      const edit = (relativePath, change) => {
+        const target = path.join(copy, relativePath);
+        fs.writeFileSync(target, `${JSON.stringify(change(JSON.parse(fs.readFileSync(target, "utf8"))), null, 2)}\n`);
+      };
+      edit(`docs/ai/actors/${judgeId}.json`, (record) => ({ ...record, ...actor }));
+      edit("docs/ai/ACEF_ACTIVE_RUN.json", (record) => ({ ...record, ...runFields }));
+      if (pin) edit(".acef/model-routing-policy.json", (policy) => { policy.providers.anthropic.roleModels["process-judge"] = pin; return policy; });
+      fs.copyFileSync(path.join(root, "method", "control-dosing.json"), path.join(copy, ".acef", "control-dosing.json"));
+      fs.writeFileSync(path.join(copy, "docs/ai/ACEF_run.md"), ["# Run", "", "## Lean Evidence Contract", "status: PASS", "scope: Story 4.1",
+        "worker_context: bounded", "fork_context: false", `worker_report: docs/ai/judges/${judgeId}-decision.json`,
+        `review_report: docs/ai/judges/${judgeId}-decision.json`, `process_judge_report: docs/ai/judges/${judgeId}-decision.json`,
+        "session_handoff_updated: yes", "raw_output_policy: artifact-only", "diff_policy: targeted", "test_output_policy: summary-only",
+        "search_output_policy: summarized", ""].join("\n"));
+      const staged = cp.spawnSync("git", ["add", "-f", "--", ...closeAction.packagePaths], { cwd: copy, encoding: "utf8" });
+      if (staged.status !== 0) throw new Error(`replay copy could not stage its close package: ${staged.stderr}`);
+      for (const check of ["gate-decider", "gate-verdict", "precommit-gate"]) {
+        const replayed = cp.spawnSync(path.join(root, "scripts", "acef-process-validator"), ["--repo", copy, "--check", check], { cwd: copy, encoding: "utf8" });
+        const output = `${replayed.stdout}${replayed.stderr}`;
+        const label = `${check} replay of ${JSON.stringify({ actor, pin, runFields })}`;
+        if (refusal ? replayed.status === 0 || !output.includes(`FAIL ${check}`) || !refusal.test(output) : replayed.status !== 0 || !output.includes(`PASS ${check}`)) {
+          throw new Error(`${label} should ${refusal ? `fail with ${refusal}` : "pass"}: ${output}`);
+        }
+        if (!refusal && check === "precommit-gate" && !output.includes("gate-decider, gate-verdict")) throw new Error(`${label} did not run the closing checks: ${output}`);
+      }
+    } finally {
+      fs.rmSync(copy, { recursive: true, force: true });
+    }
+  };
+  const aliasOverride = { routingRoleModels: { "process-judge": "opus" } };
+  replayRecovery({});
+  replayRecovery({ pin: "claude-opus-5-6" });
+  replayRecovery({ pin: "claude-opus-5-6", runFields: aliasOverride });
+  replayRecovery({ actor: { model: "claude-opus-5-5" } });
+  replayRecovery({ actor: { model: "claude-opus-5-5" }, pin: "claude-opus-5-6",
+    runFields: { ...aliasOverride, routingRoleModelExemptions: { "process-judge": "owner Ram 2026-12-22 trial" } } });
+  for (const [change, refusal] of [
+    [{ actor: { model: "opus" } }, /recovery Process Judge: actor runtime must be opus\/high, got opus\/high \(opus is a family alias; record the exact model id/],
+    [{ actor: { model: "claude-opus-5-4" } }, /got claude-opus-5-4\/high \(claude-opus-5-4 is not an exact opus id \(claude-opus-5-5 or newer\)\)/],
+    [{ actor: { model: "claude-opus-5-5" }, pin: "claude-opus-5-6" }, /got claude-opus-5-5\/high \(claude-opus-5-5 is not claude-opus-5-6\)/],
+    [{ actor: { model: "claude-opus-5-5" }, pin: "claude-opus-5-6", runFields: aliasOverride }, /claude-opus-5-5 is not an exact opus id \(claude-opus-5-6 or newer\)/],
+    [{ actor: { model: null } }, /got null\/high \(no model is not an exact opus id/],
+    [{ actor: { reasoningEffort: "medium" } }, /actor runtime must be opus\/high, got claude-opus-5-6\/medium/],
+  ]) replayRecovery(change, refusal);
   must("git", ["add", "-f", "--", ...closeAction.packagePaths]);
   must("git", ["commit", "-qm", "chore: close recovered story", "--", ...closeAction.packagePaths]);
   const transitionAction = JSON.parse(must(path.join(root, "scripts", "acef-supervisor"), ["--repo", tmp])).action;

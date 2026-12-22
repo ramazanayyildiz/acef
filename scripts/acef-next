@@ -7,7 +7,7 @@ const { displayName } = require("./lib/acef-execution-policy");
 const { installationFreshnessFailures } = require("./lib/acef-installation");
 const { loadObjective, objectiveFailures } = require("./lib/acef-objective-supervisor");
 const { loadModelRoutingPolicy, resolveActorRuntime } = require("./lib/acef-model-routing");
-const { routingSelectionFor } = require("./lib/acef-routing-selection");
+const { familyFloor, routingSelectionFor } = require("./lib/acef-routing-selection");
 const validatorModule = fs.existsSync(path.join(__dirname, "acef-process-validator.cjs"))
   ? "./acef-process-validator.cjs" : "./acef-process-validator";
 const { FULL_V3_DISPATCH_CHECKS, evaluateProcessChecks } = require(validatorModule);
@@ -111,12 +111,13 @@ function routedRuntime(repo, activeRun, roleOverride) {
   if (!activeRun || activeRun.status !== "active" || !routed) return null;
   try {
     const record = loadModelRoutingPolicy(repo).record;
-    return resolveActorRuntime(
+    const runtime = resolveActorRuntime(
       record,
       roleOverride || activeRun.workerRole || "",
       activeRun.activePhase || "",
       routingSelectionFor(record, activeRun),
     );
+    return { ...runtime, familyFloor: familyFloor(runtime) };
   } catch (error) {
     // A phase with no semantic actor (intake, closeout) has no runtime. Every other routing failure (stale library,
     // unknown role key, review floor) is a blocker, never a silent null.
@@ -322,6 +323,7 @@ function buildNext(repo, roleOverride) {
       provider: runtime.provider,
       model: runtime.model,
       model_source: runtime.modelSource || "class",
+      ...(runtime.familyFloor ? { record_model: `the exact id that ran (${runtime.familyFloor} or newer), not the alias` } : {}),
       ...(runtime.floor ? { review_floor: runtime.floor } : {}),
       ...(runtime.exemption ? { exemption: runtime.exemption } : {}),
       reasoning_effort: runtime.reasoningEffort,

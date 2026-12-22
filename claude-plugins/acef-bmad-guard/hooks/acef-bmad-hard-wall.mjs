@@ -74,11 +74,13 @@ function loadModelRouting(repoRoot) {
   const policy = library.loadModelRoutingPolicy(repoRoot).record;
   const selectionPath = path.join(path.dirname(libraryPath), "acef-routing-selection.js");
   if (!exists(selectionPath)) throw new Error(`ACEF routing compatibility gate ${selectionPath} is not installed; run update-acef-installation`);
-  const { routingSelectionFor } = require(selectionPath);
+  // An installation from before family aliases (2026-12-21) has no matcher, and its policy names exact ids.
+  const { routingSelectionFor, dispatchModelMatches = (expected, model) => model === expected.model } = require(selectionPath);
   return {
     policy,
     resolveActorRuntime: library.resolveActorRuntime,
     routingSelectionFor,
+    dispatchModelMatches,
     modelIdSource: library.MODEL_ID_SOURCE || "[A-Za-z0-9._-]+",
   };
 }
@@ -460,12 +462,12 @@ function admittedModelRoutingRestricted(repoRoot, payload, toolName, input, comm
   const activeRun = readActiveRunRecord(repoRoot);
   if (!activeRun || activeRun.status !== "active" || activeRun.modelRoutingContract !== "admitted-role-routing-v1") return "";
   try {
-    const { policy, resolveActorRuntime, routingSelectionFor, modelIdSource } = loadModelRouting(repoRoot);
+    const { policy, resolveActorRuntime, routingSelectionFor, dispatchModelMatches, modelIdSource } = loadModelRouting(repoRoot);
     // The library resolves the per-role model (run override, policy roleModels, class) and enforces review floors;
     // the compatibility gate throws instead of dropping per-role routing when the installed library is older.
     const expected = resolveActorRuntime(policy, activeRun.workerRole || "", activeRun.activePhase || "", routingSelectionFor(policy, activeRun));
     const actual = spawnRuntime(toolName, input, command, modelIdSource);
-    if (actual.model !== expected.model || actual.effort !== expected.reasoningEffort) {
+    if (!dispatchModelMatches(expected, actual.model) || actual.effort !== expected.reasoningEffort) {
       return `ACEF model routing: ${activeRun.workflowId} ${expected.role} dispatch must set model=${expected.model} and reasoning_effort=${expected.reasoningEffort}; received model=${actual.model || "inherited/unspecified"} reasoning_effort=${actual.effort || "inherited/unspecified"}.`;
     }
   } catch (error) {

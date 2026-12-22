@@ -34,7 +34,9 @@ const { buildAssuranceRequirements } = require("./lib/acef-assurance-requirement
 const { staticReuseInputFingerprint } = require("./lib/acef-evidence-reuse-contract");
 const routingLibrary = require("./lib/acef-model-routing");
 const { loadModelRoutingPolicy, resolveActorRuntime, resolveRoleRuntime, validateProviderMapping } = routingLibrary;
-const { requireRunRoutingSupport, routingSelectionFor } = require("./lib/acef-routing-selection");
+const {
+  capsuleRoutingRole, familyFloor, isCapsuleRouted: capsuleRuntime, recordModelArgument, recordedModelProblem, requireRunRoutingSupport, routingSelectionFor,
+} = require("./lib/acef-routing-selection");
 
 // Policy record plus the run's routing selection (per-role overrides and exemptions), through the compatibility gate.
 function runRouting(repo, activeRun) {
@@ -1323,14 +1325,17 @@ function writeActiveRunRecovery(opts) {
     maxLines: 120,
     updatedAt: now,
   };
+  const judgeRouting = runRouting(opts.repo, recoveredRun);
+  const judgeRuntime = resolveRoleRuntime(judgeRouting.record, "process-judge", judgeRouting.selection);
+  const judgeModel = familyFloor(judgeRuntime) ? ` --model ${recordModelArgument(judgeRuntime)}` : "";
   const recoveredScope = {
     ...workerScope,
     phase: "recovery-review",
     workerId: reviewerId,
     allowedPaths: [...new Set([...redTests, ...productPaths, ...productTestPaths])].sort(),
     allowedCommands: [
-      `.acef/bin/acef-state recovery-review --repo . --actor ${reviewerId} --session-id /root/${reviewerId} --verdict PASS`,
-      `.acef/bin/acef-state recovery-review --repo . --actor ${reviewerId} --session-id /root/${reviewerId} --verdict REPLAN`,
+      `.acef/bin/acef-state recovery-review --repo . --actor ${reviewerId} --session-id /root/${reviewerId}${judgeModel} --verdict PASS`,
+      `.acef/bin/acef-state recovery-review --repo . --actor ${reviewerId} --session-id /root/${reviewerId}${judgeModel} --verdict REPLAN`,
     ],
     canEditLedger: false,
     canSpawnAgents: false,
@@ -1483,6 +1488,12 @@ function writeRecoveryReview(opts) {
   const gateId = `${normalizedActorToken(activeRun.activeStory)}-recovered-close`;
   const gatePath = path.join(opts.repo, "docs", "ai", "gates", `${safeId(gateId, "gate id")}.json`);
   if (fs.existsSync(decisionPath) || fs.existsSync(gatePath)) throw new Error("recovery-review decision/gate is immutable and already exists");
+  const judgeRouting = runRouting(opts.repo, activeRun);
+  const runtime = resolveRoleRuntime(judgeRouting.record, "process-judge", judgeRouting.selection);
+  // Checked before the immutable decision is written; --model is needed only when the policy names an alias.
+  const judgeModel = opts.model || runtime.model;
+  const modelProblem = recordedModelProblem(runtime, judgeModel);
+  if (modelProblem) throw new Error(`recovery-review --model: ${modelProblem}`);
   const now = new Date().toISOString();
   const decision = {
     schema: "acef.recovery-review-decision.v1",
@@ -1500,8 +1511,6 @@ function writeRecoveryReview(opts) {
     createdAt: now,
   };
   atomicJson(decisionPath, decision, { validate: parseRecoveryReviewDecision });
-  const judgeRouting = runRouting(opts.repo, activeRun);
-  const runtime = resolveRoleRuntime(judgeRouting.record, "process-judge", judgeRouting.selection);
   const actor = {
     actorInstanceId: actorId,
     runId: activeRun.runId,
@@ -1511,7 +1520,7 @@ function writeRecoveryReview(opts) {
     phase: "recovery-review",
     role: "process-judge",
     client: "codex",
-    model: runtime.model,
+    model: judgeModel,
     reasoningEffort: runtime.reasoningEffort,
     sessionId: String(opts.sessionId),
     parentSessionId: null,
@@ -1658,24 +1667,19 @@ function writeActor(opts) {
   if (activeRun?.status === "active" && activeRun.modelRoutingContract === "admitted-role-routing-v1") {
     const actorRouting = runRouting(opts.repo, activeRun);
     const routing = resolveActorRuntime(actorRouting.record, opts.role, opts.phase, actorRouting.selection);
-    if (opts.model !== routing.model || opts.effort !== routing.reasoningEffort) {
-      throw new Error(`${activeRun.workflowId} ${routing.role} actor must bind calibrated runtime ${routing.model}/${routing.reasoningEffort}; inherited or unspecified runtimes are not allowed`);
+    const modelProblem = recordedModelProblem(routing, opts.model);
+    if (modelProblem || opts.effort !== routing.reasoningEffort) {
+      throw new Error(`${activeRun.workflowId} ${routing.role} actor must bind calibrated runtime ${routing.model}/${routing.reasoningEffort}; inherited or unspecified runtimes are not allowed${modelProblem ? `: ${modelProblem}` : ""}`);
     }
   }
   if (capsuleRuntime(activeRun)) {
-    const actorPhase = canonicalGatePhase(opts.phase);
-    const routingRole = actorPhase === "atdd" ? "atdd"
-      : actorPhase === "development" ? "development"
-        : actorPhase === "codereview" ? "code-review"
-          : actorPhase === "patchassurance" ? "patch-assurance"
-            : actorPhase === "epicprocessjudge" ? "epic-process-judge"
-              : actorPhase === "processjudge" && activeRun.scopeUnit === "epic" ? "epic-process-judge"
-              : actorPhase === "processjudge" ? "process-judge" : null;
+    const routingRole = capsuleRoutingRole(canonicalGatePhase(opts.phase), activeRun.scopeUnit);
     if (!routingRole) throw new Error(`capsule-supervisor-v1 cannot route semantic actor phase ${opts.phase}`);
     const capsuleRouting = runRouting(opts.repo, activeRun);
     const routing = resolveRoleRuntime(capsuleRouting.record, routingRole, capsuleRouting.selection);
-    if (opts.model !== routing.model || opts.effort !== routing.reasoningEffort) {
-      throw new Error(`capsule-supervisor-v1 ${routingRole} actor must bind calibrated runtime ${routing.model}/${routing.reasoningEffort}`);
+    const modelProblem = recordedModelProblem(routing, opts.model);
+    if (modelProblem || opts.effort !== routing.reasoningEffort) {
+      throw new Error(`capsule-supervisor-v1 ${routingRole} actor must bind calibrated runtime ${routing.model}/${routing.reasoningEffort}${modelProblem ? `: ${modelProblem}` : ""}`);
     }
   }
   const record = {
@@ -2511,10 +2515,6 @@ function normalizedScope(value) {
 
 function normalizedActorToken(value) {
   return String(value || "").toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
-}
-
-function capsuleRuntime(activeRun) {
-  return ["capsule-supervisor-v1", "capsule-supervisor-v2"].includes(activeRun?.runtimeContract);
 }
 
 function capsuleActorPrefix(activeRun, story = activeRun?.activeStory) {
@@ -3607,7 +3607,7 @@ function writeReviewCapsule(opts) {
     reviewPolicy,
     allowedCommands: [
       `.acef/bin/acef-state capsule-show --repo . --id ${opts.id}`,
-      `.acef/bin/acef-state review-result --repo . --actor ${opts.actor} --model ${reviewRuntime.model} --effort ${reviewRuntime.reasoningEffort} --verdict <PASS|REVISE|REPLAN>`,
+      `.acef/bin/acef-state review-result --repo . --actor ${opts.actor} --model ${recordModelArgument(reviewRuntime)} --effort ${reviewRuntime.reasoningEffort} --verdict <PASS|REVISE|REPLAN>`,
     ],
   };
   const record = { ...payload, integrity: { algorithm: "sha256", payloadSha256: sha256(JSON.stringify(payload)) } };

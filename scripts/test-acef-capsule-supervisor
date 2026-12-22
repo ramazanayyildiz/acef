@@ -47,6 +47,62 @@ function armObjectiveHeartbeat() {
   return before;
 }
 
+// Runs `check` on a throwaway copy of the test repo whose active run routes to anthropic; the main flow stays on openai.
+function withAnthropicCopy(check) {
+  const copy = fs.mkdtempSync(path.join(os.tmpdir(), "acef-capsule-supervisor-anthropic-"));
+  try {
+    fs.cpSync(tmp, copy, { recursive: true });
+    const activeRunPath = path.join(copy, "docs", "ai", "ACEF_ACTIVE_RUN.json");
+    const activeRun = JSON.parse(fs.readFileSync(activeRunPath, "utf8"));
+    fs.writeFileSync(activeRunPath, `${JSON.stringify({ ...activeRun, routingProvider: "anthropic" }, null, 2)}\n`);
+    check(copy);
+  } finally {
+    fs.rmSync(copy, { recursive: true, force: true });
+  }
+}
+
+// Replay (PR #43 review R2, P2-1): on an anthropic copy with valid exact ids the closing checks pass; then one saved
+// actor names a model or effort its writer would refuse, and each named check must fail on that actor. The copy has its
+// close records staged, so precommit-gate runs gate-transition, gate-decider and gate-verdict too; a case names the one
+// that must refuse there when it is not gate-transition.
+function assertRuntimeReplay(stage, { models, stagePaths, prepare, cases }) {
+  withAnthropicCopy((copy) => {
+    const actorFile = (id) => path.join(copy, "docs", "ai", "actors", `${id}.json`);
+    const policyPath = path.join(copy, ".acef", "model-routing-policy.json");
+    const policy = JSON.parse(fs.readFileSync(path.join(root, "method", "model-routing-policy-v1.json"), "utf8"));
+    fs.mkdirSync(path.dirname(policyPath), { recursive: true });
+    fs.writeFileSync(policyPath, JSON.stringify(policy));
+    const editActor = (id, change) => fs.writeFileSync(actorFile(id), `${JSON.stringify({ ...JSON.parse(fs.readFileSync(actorFile(id), "utf8")), ...change }, null, 2)}\n`);
+    // The incomplete record of a retired run (kept for the supervisor's diagnostics) stops actor-separation at parsing.
+    fs.rmSync(actorFile("other-run-current-story"));
+    const preparedPaths = prepare(copy);
+    for (const [id, model] of Object.entries(models)) editActor(id, { model });
+    cp.execFileSync("git", ["add", "-f", "--", ...stagePaths, ...preparedPaths], { cwd: copy, stdio: "pipe" });
+    const replay = (check, label, refusal, refusedBy = "gate-transition") => {
+      const result = cp.spawnSync(process.execPath, [validator, "--repo", copy, "--check", check], { cwd: copy, encoding: "utf8" });
+      const output = `${result.stdout}${result.stderr}`;
+      if (refusal ? result.status === 0 || !output.includes(`FAIL ${check}`) || !refusal.test(output) : result.status !== 0 || !output.includes(`PASS ${check}`)) {
+        throw new Error(`${stage}: ${check} replay with ${label} should ${refusal ? `fail with ${refusal}` : "pass"}: ${output}`);
+      }
+      if (!refusal && check === "precommit-gate" && !output.includes("gate-decider, gate-verdict")) throw new Error(`${stage}: precommit-gate did not run the closing checks: ${output}`);
+      if (refusal && check === "precommit-gate" && !output.includes(`${refusedBy}: `)) throw new Error(`${stage}: ${refusedBy} passed inside precommit-gate with ${label}: ${output}`);
+    };
+    for (const check of new Set(cases.flatMap((entry) => entry.checks))) replay(check, "valid exact ids", null);
+    for (const { id, change, pin, checks, refusal, refusedBy } of cases) {
+      const saved = fs.readFileSync(actorFile(id), "utf8");
+      editActor(id, change);
+      if (pin) {
+        const pinned = structuredClone(policy);
+        Object.assign(pinned.providers.anthropic.roleModels, pin);
+        fs.writeFileSync(policyPath, JSON.stringify(pinned));
+      }
+      for (const check of checks) replay(check, `${id} ${JSON.stringify({ change, pin })}`, refusal, refusedBy);
+      fs.writeFileSync(actorFile(id), saved);
+      fs.writeFileSync(policyPath, JSON.stringify(policy));
+    }
+  });
+}
+
 function assertObjectiveHeartbeat(before, label) {
   const after = readJson(objectiveRelativePath).progress.activeControlSeconds;
   if (after < before + 9 || after > before + 13) {
@@ -386,6 +442,30 @@ try {
     || fs.existsSync(path.join(tmp, "docs", "ai", "actors", "acef_story_capsule_code_review.json"))) {
     throw new Error("Code Review accepted or partially persisted a runtime outside the calibrated role floor");
   }
+  withAnthropicCopy((copy) => {
+    // Patch Assurance is routed to the family alias opus: the capsule asks for the exact id and only that is recorded.
+    const actor = "acef_story_capsule_patch_assurance";
+    fs.rmSync(path.join(copy, "docs", "ai", "capsules", "story-capsule-patch-assurance.json"));
+    const inCopy = (args) => cp.spawnSync(process.execPath, [state, ...args], { cwd: copy, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+    const written = inCopy(["review-capsule", "--repo", copy, "--id", "story-capsule-patch-assurance", "--role", "patch-assurance", "--actor", actor,
+      "--base-commit", reviewBase, "--red-evidence", "story_capsule-red-correction1", "--green-evidence", "capsule-green"]);
+    const capsule = written.status === 0
+      ? fs.readFileSync(path.join(copy, "docs", "ai", "capsules", "story-capsule-patch-assurance.json"), "utf8") : written.stderr;
+    if (!capsule.includes("--model <exact-model-id-that-ran> --effort high")) throw new Error(`anthropic review capsule names no exact id: ${capsule.slice(0, 400)}`);
+    const report = path.join(copy, "docs", "ai", "reports", `${actor}.json`);
+    const record = path.join(copy, "docs", "ai", "actors", `${actor}.json`);
+    const result = (model) => inCopy(["review-result", "--repo", copy, "--actor", actor, "--model", model, "--effort", "high", "--verdict", "PASS"]);
+    for (const [model, reason] of [["opus", "is a family alias"], ["<exact-model-id-that-ran>", "is not an exact opus id"], ["claude-sonnet-5-5", "is not an exact opus id"]]) {
+      const refused = result(model);
+      if (refused.status === 0 || !refused.stderr.includes(reason) || fs.existsSync(report) || fs.existsSync(record)) {
+        throw new Error(`review-result accepted or partially persisted ${model}: ${refused.stderr}`);
+      }
+    }
+    const accepted = result("claude-opus-5-6");
+    if (accepted.status !== 0 || JSON.parse(fs.readFileSync(record, "utf8")).model !== "claude-opus-5-6") {
+      throw new Error(`review-result did not record the exact model id: ${accepted.stderr}`);
+    }
+  });
   const beforeReviewResult = armObjectiveHeartbeat();
   stateRun(["review-result", "--repo", tmp, "--actor", "acef_story_capsule_code_review",
     "--model", "gpt-6.1-sol", "--effort", "medium", "--verdict", "PASS"]);
@@ -467,6 +547,50 @@ try {
     || closePackage.action.packagePaths.some((entry) => entry.includes("/capsules/"))) {
     throw new Error("supervisor did not compile the exact capsule-free story-close commit");
   }
+  const closingChecks = ["gate-decider", "gate-verdict", "precommit-gate"];
+  const storyModels = {
+    acef_story_capsule_atdd: "claude-sonnet-5-5", acef_story_capsule_atdd_correction1: "claude-sonnet-5-5", acef_story_capsule_development: "claude-sonnet-5-5",
+    acef_story_capsule_code_review: "claude-sonnet-5-5", acef_story_capsule_patch_assurance: "claude-opus-5-6",
+  };
+  // The fixture story closes without a conditional Story Judge; the replay copies add one, bound as judge-decision binds it.
+  const storyJudge = "acef_story_capsule_process_judge";
+  const addStoryJudge = (copy) => {
+    const file = (relativePath) => path.join(copy, "docs", "ai", relativePath);
+    const gate = JSON.parse(fs.readFileSync(file("gates/capsule-revise-cycle0.json"), "utf8"));
+    const reviewer = JSON.parse(fs.readFileSync(file("actors/acef_story_capsule_patch_assurance.json"), "utf8"));
+    fs.writeFileSync(file(`actors/${storyJudge}.json`), JSON.stringify({ ...reviewer, actorInstanceId: storyJudge, phase: "process-judge",
+      role: "process-judge", sessionId: `/root/${storyJudge}`, allowedContextProfile: "process-judge", model: "claude-opus-5-6" }));
+    fs.mkdirSync(file("judges"), { recursive: true });
+    fs.writeFileSync(file(`judges/${storyJudge}.json`), JSON.stringify({ schema: "acef.process-judge-decision.v3", runId: gate.runId,
+      fullFlowContract: gate.fullFlowContract, story: gate.scope, trigger: "ambiguity", actorId: storyJudge, gateId: gate.gateId,
+      evidenceIds: gate.evidenceIds, verdict: "ACKNOWLEDGE", createdAt: gate.createdAt }));
+    fs.writeFileSync(file("gates/capsule-revise-cycle0.json"), JSON.stringify({ ...gate, processJudge: { trigger: "ambiguity", actorId: storyJudge,
+      decisionPath: `docs/ai/judges/${storyJudge}.json`, verdict: "ACKNOWLEDGE",
+      decisionSha256: crypto.createHash("sha256").update(fs.readFileSync(file(`judges/${storyJudge}.json`))).digest("hex") } }));
+    return [`docs/ai/actors/${storyJudge}.json`, `docs/ai/judges/${storyJudge}.json`, "docs/ai/gates/capsule-revise-cycle0.json"];
+  };
+  // PR #43 review R3, P2-1: only process-judge is pinned, epic-process-judge stays at opus. The saved phase must not pick
+  // the Epic Judge's looser policy for a Story Judge, and a record in any other phase is not a Story Judge.
+  const storyJudgePin = { "process-judge": "claude-opus-5-6" };
+  const storyJudgeCases = (checks, refusedBy) => [
+    { change: {}, pin: storyJudgePin, refusal: null },
+    { change: { model: "claude-opus-5-5" }, pin: storyJudgePin, refusal: /conditional Process Judge: actor runtime must be claude-opus-5-6\/high, got claude-opus-5-5\/high/ },
+    { change: { model: "claude-opus-5-5", phase: "epic-process-judge" }, pin: storyJudgePin, refusal: /conditional Process Judge: actor runtime must be claude-opus-5-6\/high, got claude-opus-5-5\/high/ },
+    { change: { phase: "epic-process-judge" }, refusal: /conditional Process Judge: actor phase must be process-judge, got epic-process-judge/ },
+    { change: { phase: "code-review", model: "claude-sonnet-5-5", reasoningEffort: "medium" }, refusal: /conditional Process Judge: actor phase must be process-judge, got code-review/ },
+  ].map((entry) => ({ id: storyJudge, checks, refusedBy, pin: null, ...entry }));
+  const patchAssuranceCase = (checks, change, refusal, pin = null) => ({ id: "acef_story_capsule_patch_assurance", checks, change, pin, refusal });
+  assertRuntimeReplay("story close", { models: storyModels, stagePaths: closePackage.action.packagePaths, prepare: addStoryJudge, cases: [
+    patchAssuranceCase(closingChecks, { model: "opus" }, /patchAssurance: actor runtime must be opus\/high, got opus\/high \(opus is a family alias/),
+    patchAssuranceCase(closingChecks, { model: "claude-opus-5-4" }, /patchAssurance: .*claude-opus-5-4 is not an exact opus id \(claude-opus-5-5 or newer\)/),
+    patchAssuranceCase(closingChecks, { model: "claude-opus-5-5" }, /patchAssurance: .*claude-opus-5-5 is not claude-opus-5-6/, { "patch-assurance": "claude-opus-5-6" }),
+    patchAssuranceCase(["actor-separation"], { model: "opus" }, /patchassurance: actor runtime must be opus\/high, got opus\/high \(opus is a family alias/),
+    patchAssuranceCase(["gate-decider"], { reasoningEffort: "medium" }, /patchAssurance: actor runtime must be opus\/high, got claude-opus-5-6\/medium/),
+    { id: "acef_story_capsule_code_review", checks: ["gate-decider"], change: { model: "claude-haiku-5-5" }, refusal: /codeReview: .*claude-haiku-5-5 is not claude-sonnet-5-5/ },
+    { id: "acef_story_capsule_development", checks: ["gate-decider"], change: { model: null }, refusal: /development: .*no model is not claude-sonnet-5-5/ },
+    { id: storyJudge, checks: ["gate-decider"], change: { model: "opus" }, refusal: /conditional Process Judge: .*opus is a family alias/ },
+    ...storyJudgeCases(closingChecks),
+  ] });
   run("/bin/sh", ["-c", closePackage.action.stageCommand]);
   run("/bin/sh", ["-c", closePackage.action.commitCommand]);
   const storyTransition = JSON.parse(run(process.execPath, [supervisor, "--repo", tmp]));
@@ -520,6 +644,12 @@ try {
     || !epicDispatch.action.decisionCommands.REPLAN.includes("--verdict REPLAN")) {
     throw new Error("supervisor did not compile the one-shot Epic Judge registration and terminal commands");
   }
+  withAnthropicCopy((copy) => {
+    const action = JSON.parse(run(process.execPath, [supervisor, "--repo", copy], { cwd: copy })).action;
+    if (!action.registrationCommand?.includes("--model <exact-model-id-that-ran> --effort high")) {
+      throw new Error(`anthropic Epic Judge registration does not ask for the exact model id: ${JSON.stringify(action).slice(0, 600)}`);
+    }
+  });
   const beforeEpicActor = armObjectiveHeartbeat();
   stateRun(["actor", "--repo", tmp, "--id", "acef_epic_process_judge", "--story", "Epic closeout",
     "--phase", "epic-process-judge", "--role", "process-judge", "--client", "codex",
@@ -535,6 +665,20 @@ try {
   if (!aggregateReplay.includes("PASS gate-verdict:")) {
     throw new Error("epic aggregate did not replay the committed story assurance package");
   }
+  const epicJudgeCase = (change, refusal, pin = null) => ({ id: "acef_epic_process_judge", checks: [...closingChecks, "epic-process-judge"], change, pin, refusal });
+  assertRuntimeReplay("Epic close", { models: { ...storyModels, acef_epic_process_judge: "claude-opus-5-6" },
+    stagePaths: ["docs/ai/actors/acef_epic_process_judge.json", `docs/ai/gates/${epicGateId}.json`], prepare: addStoryJudge, cases: [
+      epicJudgeCase({ model: "opus" }, /Epic Process Judge: actor runtime must be opus\/high, got opus\/high \(opus is a family alias/),
+      epicJudgeCase({ model: "claude-opus-5-4" }, /Epic Process Judge: .*claude-opus-5-4 is not an exact opus id \(claude-opus-5-5 or newer\)/),
+      // Pinned on epic-process-judge only: the record's role says process-judge, its phase and scope bind the Epic Judge.
+      epicJudgeCase({ model: "claude-opus-5-5" }, /Epic Process Judge: .*claude-opus-5-5 is not claude-opus-5-6/, { "epic-process-judge": "claude-opus-5-6" }),
+      patchAssuranceCase(["gate-verdict"], { model: "opus" }, /Story Capsule: patchAssurance: .*opus is a family alias/),
+      { id: storyJudge, checks: ["gate-verdict"], change: { model: "claude-opus-5-4" }, refusal: /Story Capsule: conditional Process Judge: .*claude-opus-5-4 is not an exact opus id/ },
+      // Only gate-verdict replays the closed stories of an Epic.
+      ...storyJudgeCases(["gate-verdict", "precommit-gate"], "gate-verdict"),
+      // The Story Judge's pin does not reach the real Epic Judge.
+      epicJudgeCase({ model: "claude-opus-5-5" }, null, storyJudgePin),
+    ] });
   const terminalStoryGatePath = path.join(tmp, "docs", "ai", "gates", "capsule-revise-cycle0.json");
   const terminalStoryGate = JSON.parse(fs.readFileSync(terminalStoryGatePath, "utf8"));
   const expectAggregateFailure = (mutate) => {

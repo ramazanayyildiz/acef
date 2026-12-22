@@ -44,6 +44,8 @@ For admitted work, choose execution depth and assurance separately:
 Every admitted semantic actor dispatch must bind the role-calibrated model and reasoning effort printed by
 `acef-next`. Do not omit these fields and inherit the conductor runtime. New Fix and Standard runs bind
 `modelRoutingContract: admitted-role-routing-v1`; Full retains its compiled routing and Native remains outside ACEF.
+Dispatch the Claude reviewer with the alias `opus` when `acef-next` prints it, and record the exact resolved model id
+that ran in `acef-state actor` / `review-result` / `recovery-review`.
 Slice lane exception: Slice lane actors are not admitted and bind no `acef-next` runtime; the reviewer model comes from
 `REVIEW_MODEL` / `slice-method.json` via `scripts/slice/codex-review.sh` (another model family is mandatory for money and
 migration slices).

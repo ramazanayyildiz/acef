@@ -8,8 +8,7 @@ Rol: bağımsız inceleyici. Geliştiriciyle aynı oturum değilsin. **Farklı m
 - Taban `<taban-sha>` · Aday `<aday-sha>` · Yalnız-test commit'i `<test-sha>`
 - Sadeleştirme geçişi (2b): commit `<2b-sha veya "commit yok">` · atlananlar listesi `<bağlantı>` (inceleyici geçişin değiştirdiği diff'i görür; atlanan bir bulgu güvenlik ya da kabul maddesiyle ilgiliyse incelemede ayrıca bakılır)
 - İlk bağımsız temiz koşu: `<kanonik kayıt bağlantısı>` (koordinatör/inceleyici, geliştirici değil); main `<sha>`, merge-base `<sha>`; test/standart/config, bağımlılık, DB/fixture, toolchain ve ilgili ortam bağları `<kayıt/başlık bağlantısı>`
-- Yol: native | HAFİF | TAM — <gerekçe> (dilimdeki satır; doldurulmamış satırla `codex-review.sh` brief'i reddeder; yolun diff'e uyduğunu checklist A8 ile iki yönde de doğrula)
-- Ortam: kendi worktree `<yol>`, port `<port>`, DB `<lane DB>` (paylaşılan DB ve ana önizleme portu YASAK)
+- Sınıf: TAM | HAFİF · Ortam: kendi worktree `<yol>`, port `<port>`, DB `<lane DB>` (paylaşılan DB ve ana önizleme portu YASAK)
 - Model: <sınıf> → <model> (MODEL_CHOICE.md) · Effort: <low | medium | high> (giriş kartından; `method/MODEL_CHOICE.md`)
 - Değişmezler: `<invariants-dosyası>` · Kontrol listesi: `templates/review-checklist.md`
 - Hedef kullanıcı: <profil> · Bu ekranda yapacağı iş: <görev> (giriş kartından; UI'a dokunmuyorsa "UI yok: uygulanmaz"). Profil bölümü: `<user_profiles dosyası>#Profil: <ad>`
@@ -36,7 +35,7 @@ Dosya: `<slices-dizini>/<SLICE-ID>-review.md` (inceleyici yazamıyorsa metin ola
 ```
 # <SLICE-ID> bağımsız inceleme
 Karar: **PASS | REVISE**
-Tarih: <YYYY-MM-DD> · Aday `<sha>` · Taban `<sha>` · Model: <ad> · Effort: <seviye> · Süre: <dk> · Ortam: <worktree, DB, port>
+Tarih: <YYYY-MM-DD> · Aday `<sha>` · Taban `<sha>` · Model: <koşan tam model kimliği, takma ad değil> · Effort: <seviye> · Süre: <dk> · Ortam: <worktree, DB, port>
 ```
 
 Dilim turu satırları (`scripts/slice/tour.py check` okur; yalnız güncel tur raporu — son `review-r<n>.md` — kabul eder ve onun karar satırı PASS olmalıdır, bu yüzden kontrol karar yazıldıktan sonra koşar): `Tour report: <rapor yolu>` ya da `Tour exemption: confirmed — <gerekçe>`; aday tur sonrası kodda değiştiyse `Tour impact: <kontrol edilen HEAD sha'sı> — <turlanan adımları neden etkilemediği>` (başka sha'yı anan not geçersizdir; yalnız docs/kanıt değişimi not istemez); bulgu başına tablo `| Tur bulgusu | Durum | Blok | Çözüm |` (`T<n> | confirmed / needs_validation / rejected | evet / hayır | açık / düzeltildi <sha> / backlog <B-kimliği> / —`). Bir blok bulgu `rejected` ya da `düzeltildi <sha>` (yeniden denendi) olmadan PASS verilmez. Bozuk satır (boş, `<…>`, bilinmeyen değer) geçersizdir; önceki turun satırına dönülmez.

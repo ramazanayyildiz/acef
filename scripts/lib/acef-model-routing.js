@@ -163,7 +163,8 @@ function selectPolicyModel(mapping, canonicalRole, executionClass) {
 // The one place a role's model is chosen. Order: run host override per role (active-run routingRoleModels) -> policy
 // per role (providers.<id>.roleModels) -> policy class mapping (providers.<id>.models[executionClass]). The reasoning
 // tier always comes from the role. A run override on a review role must rank at or above the policy's model unless
-// the run records an exemption for that role.
+// the run records an exemption for that role; without one, policyModel carries the policy's model along, so an override
+// that names a family alias cannot admit an exact id older than the policy's pin (familyFloor in acef-review-floors.js).
 function selectRoleModel(policyRecord, providerId, canonicalRole, executionClass, runRoleModels = null, exemptions = null, explicitFloors = null) {
   const mapping = policyRecord.providers[providerId];
   const policy = selectPolicyModel(mapping, canonicalRole, executionClass);
@@ -186,7 +187,7 @@ function selectRoleModel(policyRecord, providerId, canonicalRole, executionClass
         throw floorError(`run override ${canonicalRole}=${shortfall} on provider ${providerId}; record --routing-role-model-exemption "${canonicalRole}: <reason>" if the owner approves`);
       }
     }
-    return { model: runModel, modelSource: "run-override", floor: review ? (floor || policy.model) : null, exemption };
+    return { model: runModel, modelSource: "run-override", floor: review ? (floor || policy.model) : null, exemption, policyModel: review && !exemption ? policy.model : null };
   }
   return { ...policy, floor: review ? floor : null, exemption: policyExemption };
 }
@@ -239,7 +240,7 @@ function resolveRoleRuntime(policyRecord, role, selection = null, options = {}) 
   const provider = providerId || policyRecord.activeProvider;
   const mapping = policyRecord.providers[provider];
   if (!mapping) throw new Error(`model routing policy has no provider mapping for ${provider}`);
-  const { model, modelSource, floor, exemption } = selectRoleModel(policyRecord, provider, canonicalRole, assignment.executionClass, runRoleModels, exemptions, options.reviewFloors || null);
+  const { model, modelSource, floor, exemption, policyModel } = selectRoleModel(policyRecord, provider, canonicalRole, assignment.executionClass, runRoleModels, exemptions, options.reviewFloors || null);
   const reasoningEffort = mapping.reasoning?.[assignment.reasoningTier];
   if (!model || !REASONING_TIERS.has(reasoningEffort)) throw new Error(`provider ${provider} cannot resolve role ${canonicalRole}`);
   return {
@@ -250,6 +251,7 @@ function resolveRoleRuntime(policyRecord, role, selection = null, options = {}) 
     modelSource,
     ...(floor ? { floor } : {}),
     ...(exemption ? { exemption } : {}),
+    ...(policyModel ? { policyModel } : {}),
     reasoningEffort,
     sessionPolicy: assignment.sessionPolicy,
     evidence: assignment.evidence,
