@@ -1714,6 +1714,8 @@ function checkEpicBoundary(repoRoot, ledgerPath, targetEpic) {
   else {
     if (gate.verdict !== "PASS") failures.push(`latest Epic ${prior} gate is ${gate.verdict}`);
     if (gate.gateType === "deterministic-story-close-v3" || gate.decisionMode === "deterministic") failures.push("Epic gate must be actor-decided");
+    // Another run's Judge was bound to that run's routing, or to none; only a gate of this run is replayed under it.
+    if (gate.runId !== activeRun.runId) delete scopedRun.runtimeContract;
     failures.push(...gateDeciderIntegrityFailures(repoRoot, scopedRun, gate));
     for (const evidenceId of gate.evidenceIds || []) {
       try {
@@ -2454,9 +2456,11 @@ function isFourActorV3EpicClose(activeRun) {
 }
 
 // Model and effort of a saved actor on a capsule-supervisor Full run, held to what acef-state binds when it writes one.
-function capsuleRuntimeFailures(repoRoot, activeRun, actor, label) {
+// The role follows the saved phase unless the gate fixes it: then the caller passes it, so a record cannot pick its policy.
+function capsuleRuntimeFailures(repoRoot, activeRun, actor, label,
+  routingRole = capsuleRoutingRole(canonicalPhase(actor.phase), activeRun.scopeUnit)) {
   if (!isCapsuleRouted(activeRun)) return [];
-  const problem = savedRuntimeProblem(repoRoot, activeRun, capsuleRoutingRole(canonicalPhase(actor.phase), activeRun.scopeUnit), actor);
+  const problem = savedRuntimeProblem(repoRoot, activeRun, routingRole, actor);
   return problem ? [`${label}: ${problem}`] : [];
 }
 
@@ -2973,9 +2977,12 @@ function deterministicGateRecordIntegrityFailures(repoRoot, activeRun, gate) {
     }
   }
   if (gate.processJudge) {
-    // Here, not with the other conditional Judge bindings, so the Epic aggregate replays it too.
+    // Here, not with the other conditional Judge bindings, so the Epic aggregate checks it too. acef-state accepts only a
+    // process-judge phase for this actor; the saved phase does not select the policy.
     try {
-      failures.push(...capsuleRuntimeFailures(repoRoot, activeRun, actorRecordById(repoRoot, gate.processJudge.actorId), "conditional Process Judge"));
+      const judge = actorRecordById(repoRoot, gate.processJudge.actorId);
+      if (canonicalPhase(judge.phase) !== "processjudge") failures.push(`conditional Process Judge: actor phase must be process-judge, got ${judge.phase}`);
+      failures.push(...capsuleRuntimeFailures(repoRoot, activeRun, judge, "conditional Process Judge", "process-judge"));
     } catch (error) {
       failures.push(error.message);
     }

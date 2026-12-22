@@ -2647,6 +2647,57 @@ try {
   expectPass("lane-selection", ["--repo", routingRepo, "--check", "lane-selection"]);
   fs.rmSync(routingRepo, { recursive: true, force: true });
 
+  // PR #43 review R2 (Opus), P2-1: epic-boundary reads the prior Epic's gate. A Judge another run saved was bound to that
+  // run's routing, so the current capsule run must not replay it; a gate of the current run is still replayed.
+  const boundaryRepo = fs.mkdtempSync(path.join(os.tmpdir(), "acef-epic-boundary-"));
+  try {
+    const boundaryState = (command, ...args) => run("node", [path.join(repoRoot, "scripts", "acef-state"), command, "--repo", boundaryRepo, ...args], { cwd: boundaryRepo });
+    const boundaryArgs = ["--repo", boundaryRepo, "--check", "epic-boundary", "--ledger", "docs/ai/L.md", "--target-epic", "2"];
+    const admission = ["--route", "B", "--route-confidence", "high", "--admission-decision", "acef", "--admission-rationale", "New contract.",
+      "--source-disposition", "fresh", "--reversible", "true", "--technical-boundary-count", "1", "--product-surface-count", "1",
+      "--clarifying-question", "Scope?", "--inferred-answer", "Yes.", "--approval-required", "true", "--brief-approved", "true",
+      "--execution-approved", "true", "--risk-trigger", "new-contract", "--ledger", "docs/ai/L.md", "--status", "active", "--workflow-id", "full-bmad"];
+    run("git", ["init", "-q"], { cwd: boundaryRepo });
+    run("git", ["config", "user.email", "acef@example.invalid"], { cwd: boundaryRepo });
+    run("git", ["config", "user.name", "ACEF Test"], { cwd: boundaryRepo });
+    fs.mkdirSync(path.join(boundaryRepo, "docs", "ai"), { recursive: true });
+    fs.mkdirSync(path.join(boundaryRepo, ".acef"));
+    fs.copyFileSync(path.join(repoRoot, "method", "control-dosing.json"), path.join(boundaryRepo, ".acef", "control-dosing.json"));
+    fs.writeFileSync(path.join(boundaryRepo, "docs", "ai", "L.md"), "# Demo\n");
+    run("git", ["add", "."], { cwd: boundaryRepo });
+    run("git", ["commit", "-qm", "fixture"], { cwd: boundaryRepo });
+
+    boundaryState("active-run", "--run-id", "RUN-1", "--full-flow-contract", "six-actor-v2", "--scope-unit", "epic", "--story", "Epic 1", "--phase", "process-judge", ...admission);
+    boundaryState("actor", "--id", "epic1-judge", "--story", "Epic 1", "--phase", "process-judge", "--role", "process-judge", "--client", "codex", "--context-profile", "process-judge");
+    boundaryState("evidence-run", "--id", "EV-1", "--kind", "runtime-test", "--actor", "epic1-judge", "--story", "Epic 1", "--satisfies", "AC", "--", process.execPath, "-e", "console.log('ok')");
+    boundaryState("gate", "--id", "EPIC-1", "--scope", "Epic 1", "--verdict", "PASS", "--decided-by", "epic1-judge", "--evidence", "EV-1");
+    expectPass("epic-boundary", boundaryArgs);
+    const judgePath = path.join(boundaryRepo, "docs", "ai", "actors", "epic1-judge.json");
+    const legacyJudge = JSON.parse(fs.readFileSync(judgePath, "utf8"));
+    if (legacyJudge.model || legacyJudge.reasoningEffort) throw new Error("the legacy Epic 1 Judge fixture must not record a model or effort");
+    for (const provider of ["openai", "anthropic"]) {
+      boundaryState("active-run", "--run-id", "RUN-2", "--full-flow-contract", "four-actor-v3", "--runtime-contract", "capsule-supervisor-v2",
+        "--scope-unit", "story", "--story", "Story 2.1", "--expected-story", "Story 2.1", "--phase", "atdd", "--routing-provider", provider, ...admission);
+      expectPass("epic-boundary", boundaryArgs);
+    }
+    // The same gate as a record of the running anthropic capsule run. An actor that names another run is still replayed.
+    const boundaryGatePath = path.join(boundaryRepo, "docs", "ai", "gates", "EPIC-1.json");
+    fs.writeFileSync(boundaryGatePath, JSON.stringify({ ...JSON.parse(fs.readFileSync(boundaryGatePath, "utf8")), runId: "RUN-2" }));
+    const saveJudge = (change) => fs.writeFileSync(judgePath, JSON.stringify({ ...legacyJudge, reasoningEffort: "high", ...change }));
+    saveJudge({ runId: "RUN-2", model: "claude-opus-5-6" });
+    expectPass("epic-boundary", boundaryArgs);
+    for (const [change, refusal] of [
+      [{ runId: "RUN-2", model: "claude-opus-5-4" }, /Epic Process Judge: actor runtime must be opus\/high, got claude-opus-5-4\/high/],
+      [{ runId: "RUN-2", model: "opus" }, /Epic Process Judge: actor runtime must be opus\/high, got opus\/high \(opus is a family alias/],
+      [{ runId: "RUN-1", model: "claude-opus-5-4" }, /Epic Process Judge: actor runtime must be opus\/high, got claude-opus-5-4\/high/],
+    ]) {
+      saveJudge(change);
+      expectFailMessage("epic-boundary", boundaryArgs, refusal);
+    }
+  } finally {
+    fs.rmSync(boundaryRepo, { recursive: true, force: true });
+  }
+
   console.log("acef-process-validator tests passed");
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });
