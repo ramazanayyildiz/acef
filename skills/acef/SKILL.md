@@ -82,7 +82,8 @@ the effort shown is a recorded claim, so open the actor session at exactly that 
 and both Judges resolve to Opus and the other roles to Sonnet; change one role for a run with
 `--routing-role-model <role>=<model>`. Review roles never go below the policy model without
 `--routing-role-model-exemption "<role>: <reason>"` from the owner. Always pass the model `acef-next` prints, not one
-you pick.
+you pick. Dispatch the Claude reviewer with the alias `opus` when `acef-next` prints it, and record the exact resolved
+model id that ran in `acef-state actor` / `review-result` / `recovery-review`.
 
 New `quick-fix` runs use `quickFixContract: single-review-v1`: Developer, one independent Code Reviewer, and
 deterministic closeout. The Developer owns focused RED→GREEN; a separate ATDD context is forbidden. New Standard runs

@@ -16,8 +16,8 @@ const {
   REVIEW_ROLES,
 } = require("./lib/acef-model-routing");
 const {
-  dispatchModelMatches, formatViolations, loadReviewFloors, policyFloorViolations, rankShortfall, recordModelArgument,
-  recordedModelProblem, validateReviewFloors,
+  dispatchModelMatches, familyFloor, formatViolations, loadReviewFloors, policyFloorViolations, rankShortfall,
+  recordModelArgument, recordedModelProblem, validateReviewFloors,
 } = require("./lib/acef-review-floors");
 
 const repoRoot = path.resolve(__dirname, "..");
@@ -300,6 +300,30 @@ const assert = require("node:assert/strict");
   assert.throws(() => resolveRoleRuntime(pinnedNewer, "process-judge", run({ "process-judge": "claude-opus-5-5" })), /claude-opus-5-5 is below the review floor claude-opus-5-6/);
   for (const model of ["opus", "claude-opus-5-6", "claude-opus-6"]) {
     assert.equal(resolveRoleRuntime(pinnedNewer, "process-judge", run({ "process-judge": model })).model, model);
+  }
+  // The alias over that pin keeps the pin as the oldest accepted id, at dispatch and in records (PR #43 review, P3-1).
+  const aliasOverPin = resolveRoleRuntime(pinnedNewer, "process-judge", run({ "process-judge": "opus" }));
+  assert.equal(familyFloor(aliasOverPin), "claude-opus-5-6");
+  assert.equal(dispatchModelMatches(aliasOverPin, "opus"), true, "the alias may still be dispatched");
+  assert.match(recordedModelProblem(aliasOverPin, "opus"), /record the exact model id that ran \(claude-opus-5-6 or newer\)/);
+  assert.equal(recordModelArgument(aliasOverPin), "<exact-model-id-that-ran>");
+  for (const model of ["claude-opus-5-6", "claude-opus-5-6-20261115", "claude-opus-5-10", "claude-opus-6"]) {
+    assert.equal(dispatchModelMatches(aliasOverPin, model), true, `${model} meets the pin`);
+    assert.equal(recordedModelProblem(aliasOverPin, model), null, `${model} meets the pin`);
+  }
+  for (const model of ["claude-opus-5-5", "claude-opus-5-5-20261115", "claude-opus-5-4", "claude-sonnet-5-5", "claude-sonnet-9-9"]) {
+    assert.equal(dispatchModelMatches(aliasOverPin, model), false, `${model} is below the pin`);
+    assert.match(recordedModelProblem(aliasOverPin, model), /is not an exact opus id \(claude-opus-5-6 or newer\)/);
+  }
+  // Only a recorded exemption lifts the pin, and then the family floor still applies.
+  const exemptOverPin = resolveRoleRuntime(pinnedNewer, "process-judge",
+    { ...run({ "process-judge": "opus" }), exemptions: { "process-judge": "owner Ram 2026-12-22 trial" } });
+  assert.equal(recordedModelProblem(exemptOverPin, "claude-opus-5-5"), null);
+  assert.ok(recordedModelProblem(exemptOverPin, "claude-opus-5-4"));
+  // Without an exact pin of that family the family floor applies: code-review (policy Sonnet) and a role the policy
+  // names by the alias.
+  for (const role of ["code-review", "patch-assurance"]) {
+    assert.equal(familyFloor(resolveRoleRuntime(pinnedNewer, role, run({ [role]: "opus" }))), "claude-opus-5-5", role);
   }
   // Floors file shape: a family must be ranked and needs an exact, versioned oldest id.
   for (const [familyFloors, pattern] of [

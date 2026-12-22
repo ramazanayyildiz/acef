@@ -2218,6 +2218,19 @@ try {
   for (const model of ["claude-opus-5-4", "claude-haiku-5-5", "claude-mystery-9", "sonnet"]) {
     expectHookDecision(`Patch Assurance dispatch rejects ${model}`, dispatch("patch-assurance", model), "deny", {}, ["model=opus"]);
   }
+  // A host pin on a newer exact id holds at dispatch when the run overrides the role with the alias.
+  const pinPath = path.join(partialHook, "docs", "ai", "ACEF_MODEL_ROUTING_POLICY.json");
+  const pinnedPolicy = JSON.parse(fs.readFileSync(path.join(repoRoot, "method", "model-routing-policy-v1.json"), "utf8"));
+  pinnedPolicy.providers.anthropic.roleModels["patch-assurance"] = "claude-opus-5-6";
+  fs.writeFileSync(pinPath, JSON.stringify(pinnedPolicy, null, 2));
+  providerRun.routingRoleModels = { "patch-assurance": "opus" };
+  writeProviderRun();
+  for (const model of ["opus", "claude-opus-5-6", "claude-opus-6"]) {
+    expectHookDecision(`alias override over a host pin accepts ${model}`, dispatch("patch-assurance", model), "allow");
+  }
+  expectHookDecision("alias override over a host pin rejects an older Opus", dispatch("patch-assurance", "claude-opus-5-5"),
+    "deny", {}, ["received model=claude-opus-5-5"]);
+  fs.rmSync(pinPath);
   // Review floor: a run override below the policy model is denied at dispatch; an owner exemption allows it.
   providerRun.routingRoleModels = { "patch-assurance": "claude-sonnet-5-5" };
   writeProviderRun();

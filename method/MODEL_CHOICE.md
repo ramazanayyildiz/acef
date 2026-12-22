@@ -58,7 +58,8 @@ rejected as unranked. A host that pins an exact Opus id at or above it keeps a v
   it writes anything: a violation stops the update, leaves the host unchanged and prints the exemption line to add.
 - Run override: at or above the policy's model, or the run records
   `--routing-role-model-exemption "<role>: <reason>"` (stored as `routingRoleModelExemptions`, shown by `acef-next`;
-  `"<role>:"` clears it). `acef-state` refuses the write; the hard-wall and the validator refuse the dispatch.
+  `"<role>:"` clears it). `acef-state` refuses the write; the hard-wall and the validator refuse the dispatch. When the
+  policy pins an exact Opus id and the override is `opus`, that pin is the oldest id a dispatch or a record may name.
 - `development`, `atdd` and `conductor` stay freely overridable, also with unranked models.
 
 A host changes a role permanently in its `.acef/model-routing-policy.json` (for example

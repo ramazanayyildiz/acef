@@ -131,16 +131,22 @@ function rankShortfall(floorsRecord, providerId, model, floor) {
   return null;
 }
 
-// The oldest accepted exact id when a resolved runtime names a family alias, else null.
+// The oldest accepted exact id when a resolved runtime names a family alias, else null. A run override that names the
+// alias over a policy pin on an exact id of that family (runtime.policyModel) keeps the pin as the oldest accepted id.
 function familyFloor(runtime, floorsRecord = loadReviewFloors().record) {
-  return floorsRecord.providers?.[runtime.provider]?.familyFloors?.[runtime.model] || null;
+  const entry = floorsRecord.providers?.[runtime.provider];
+  const oldest = entry?.familyFloors?.[runtime.model];
+  if (!oldest) return null;
+  return familyOf(entry, runtime.policyModel) === runtime.model ? runtime.policyModel : oldest;
 }
 
-// Dispatch: the resolved model itself, or an exact id of the family it names.
+// Dispatch: the resolved model itself, or an exact id of the family it names, not older than familyFloor.
 function dispatchModelMatches(runtime, model, floorsRecord = undefined) {
   if (model === runtime.model) return true;
   const floors = floorsRecord || loadReviewFloors().record;
-  return Boolean(familyFloor(runtime, floors)) && familyOf(floors.providers[runtime.provider], model) === runtime.model;
+  const oldest = familyFloor(runtime, floors);
+  return Boolean(oldest) && familyOf(floors.providers[runtime.provider], model) === runtime.model
+    && !olderVersion(versionedId(model), versionedId(oldest));
 }
 
 // Records (owner decision 2026-12-21): an actor or review record names the exact model id that ran, never the alias.

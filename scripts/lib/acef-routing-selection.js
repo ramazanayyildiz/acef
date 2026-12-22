@@ -67,8 +67,9 @@ function routingSelectionFor(policyRecord, activeRun, library = routing, floorsL
   return activeRun?.routingProvider || null;
 }
 
-// The family-alias functions of acef-review-floors.js (2026-12-21), which a host may have kept in an older version. An
-// older copy still serves a run whose model is an exact id; for a family alias it throws instead of guessing.
+// The family-alias functions of acef-review-floors.js (2026-12-21), which a host may have kept in an older version. Next
+// to an older copy an exact Sonnet or OpenAI id still works and a family alias throws here instead of being guessed. An
+// exact Opus pin on Patch Assurance or a Judge fails earlier: the older copy cannot rank it against the opus floor.
 function aliasFunction(name, forExactId, library = floorsLibrary) {
   if (typeof library[name] === "function") return library[name];
   return (runtime, model) => {

@@ -221,7 +221,7 @@ def log(path, entry):
         return False
 
 
-# R-5 (2026-11-08): a review brief carries one filled route line; the "a | b | c" placeholder is not one
+# The slice's route line, copied into the review brief when it is filled; the "a | b | c" placeholder is not filled
 YOL = re.compile(r"Yol:\**\s*(native|HAF[İI]F|TAM)\b\**\s*[—–-]\s*([^\s<*][^*\n]*)")
 
 

@@ -225,6 +225,23 @@ const nextJson = (repo, args = []) => {
   const recorded = actor("pa-exact", "--model", "claude-opus-5-6");
   assert.equal(recorded.status, 0, `${recorded.stdout}${recorded.stderr}`);
   assert.equal(json(repo, "docs/ai/actors/pa-exact.json").model, "claude-opus-5-6");
+
+  // A host pin on a newer exact id holds when the run overrides the role with the alias.
+  const pinned = JSON.parse(fs.readFileSync(path.join(sourceRoot, "method", "model-routing-policy-v1.json"), "utf8"));
+  pinned.providers.anthropic.roleModels["patch-assurance"] = "claude-opus-5-6";
+  write(repo, "docs/ai/ACEF_MODEL_ROUTING_POLICY.json", pinned);
+  const override = run(repo, [...base("RUN-a"), "--phase", "code-review", "--worker-role", "patch-assurance", "--routing-provider", "anthropic",
+    "--routing-role-model", "patch-assurance=opus"]);
+  assert.equal(override.status, 0, `${override.stdout}${override.stderr}`);
+  const pinnedRuntime = nextJson(repo).active_state.runtime;
+  assert.deepEqual([pinnedRuntime.model, pinnedRuntime.model_source], ["opus", "run-override"]);
+  assert.match(pinnedRuntime.record_model, /exact id that ran \(claude-opus-5-6 or newer\)/);
+  const belowPin = actor("pa-below-pin", "--model", "claude-opus-5-5");
+  assert.equal(belowPin.status, 1, "an id below the host pin was recorded");
+  assert.match(belowPin.stderr, /claude-opus-5-5 is not an exact opus id \(claude-opus-5-6 or newer\)/);
+  assert.equal(fs.existsSync(path.join(repo, "docs", "ai", "actors", "pa-below-pin.json")), false);
+  const atPin = actor("pa-at-pin", "--model", "claude-opus-5-6");
+  assert.equal(atPin.status, 0, `${atPin.stdout}${atPin.stderr}`);
   console.log("model alias record ok");
 }
 
@@ -296,6 +313,15 @@ const nextJson = (repo, args = []) => {
   assert.equal(aliasActor.status, 1, "an older floors library judged a family alias");
   assert.match(aliasActor.stderr, /acef-review-floors\.js predates family aliases but the run routes to opus; .*update-acef-installation/);
   assert.match(oldNext().active_state.runtime.error, /predates family aliases/);
+  // An exact Opus pin on a review role fails closed too: the older library cannot rank it against the opus floor.
+  const oldPin = structuredClone(shipped);
+  oldPin.providers.anthropic.roleModels["patch-assurance"] = "claude-opus-5-5";
+  write(repo, ".acef/model-routing-policy.json", oldPin);
+  assert.match(oldNext().active_state.runtime.error, /patch-assurance=claude-opus-5-5 is not in the ACEF modelRank for anthropic/);
+  // A Sonnet role on the same policy keeps working.
+  assert.equal(oldState([...base("RUN-o"), "--phase", "development", "--routing-provider", "anthropic"]).status, 0);
+  const sonnetActor = oldState(actorArgs("dev-sonnet", "claude-sonnet-5-5"));
+  assert.equal(sonnetActor.status, 0, sonnetActor.stderr);
   console.log("older floors library ok");
 }
 console.log("acef active-run continuity tests passed");

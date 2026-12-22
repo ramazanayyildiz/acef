@@ -57,7 +57,9 @@ All admitted semantic actors use the provider-neutral role routing policy rather
 runtime. `acef-next` prints the required model and reasoning effort. New Fix and Standard runs bind
 `modelRoutingContract: admitted-role-routing-v1`; their dispatches fail closed when either value is missing or differs
 from the calibrated route, and actor registration verifies the same binding. Existing in-flight runs retain their
-original contract. Native work remains outside this policy.
+original contract. Native work remains outside this policy. Dispatch the Claude reviewer with the alias `opus` when
+`acef-next` prints it, and record the exact resolved model id that ran in `acef-state actor` / `review-result` /
+`recovery-review`.
 
 The guard hook activates only from ACEF-owned markers or typed ACEF state. Stock `.bmad`, `_bmad`, and `_bmad-output`
 directories do not activate ACEF.

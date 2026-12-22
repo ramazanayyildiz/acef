@@ -84,6 +84,7 @@ check "$rc" 0 "narrow brief exit 0"
 has "$out" "# DEMO-02 — hedefli yeniden inceleme (r2)" "title filled with the slice id and round"
 has "$out" "Review scope: narrow — default: the fix's code files hit no" "scope line: narrow with its reason"
 has "$out" "Reviewer session: same — codex-r1-thread" "session line names the r1 reviewer session"
+has "$out" "Model: <koşan tam model kimliği, takma ad değil>" "the report header asks for the exact model id that ran"
 has "$out" "Yol: HAFİF — no risk fact, 3 file(s)" "the slice's route line is copied into the brief"
 check "$(printf '%s\n' "$out" | grep -c '^Yol:')" 1 "exactly one route line"
 # R-5 retired (2026-12-21): a slice without a filled route line gets its brief, with no route line and no placeholder
