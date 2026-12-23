@@ -8,6 +8,7 @@
   - `method/MODEL_CHOICE.md`: names families only; new section "Empty review": a sol review that ends normally without reviewing anything (no report, or a report with 0 reasoning tokens and no command run) is repeated once on `sol-previous`, and the outcome is logged. Why: about 14 of 20 B2Press reviews on 6.2 came back empty on 2026-12-20 (b2press-863); there is no comparison with 6.1 yet.
   - `scripts/test-acef-model-routing` fails when `AGENTS.md`, `README.md`, a method page, a template, a skill, a Slice lane doc or a stack example names an exact id.
   - Hosts: an untouched `.acef/model-routing-policy.json` moves to 6.2 on the next update; a host that changed a value keeps it, and one pinned to 6.1 stays valid. An active run whose stored override puts a review role on `gpt-6.1-sol` needs `--routing-role-model-exemption`, because 6.1 is now below the policy's model. `review.codex_model` in a host's `slice-method.json` is not touched.
+  - Tests that stand for "the shipped default" (seven files) now name 6.2.
   - Not taken over from PR #37: the `acef-model` command, the newer-model notice in `acef-version-check` and the separate id scan script.
 
 ## Unreleased — 2026-12-21
