@@ -388,14 +388,14 @@ const assert = require("node:assert/strict");
   // Guides, templates and examples name the family; only the policy and the floors carry an exact id. SOURCES.md
   // records what the source projects ran.
   const guides = execFileSync("git", ["-C", repoRoot, "ls-files", "-z", "--", "AGENTS.md", "README.md", "method/*.md", "templates",
-    "skills", "docs/slice-lane", "stacks/*/README.md", "stacks/*/examples"], { encoding: "utf8" })
+    "skills", "docs/slice-lane", "stacks/*/README.md", "stacks/*/examples/*"], { encoding: "utf8" })
     .split("\0").filter((file) => file && file !== "docs/slice-lane/SOURCES.md");
   assert.ok(guides.includes("method/MODEL_CHOICE.md") && guides.includes("stacks/laravel/examples/slice-method.example.json"));
   const literal = /\b(?:gpt-\d[\w.]*(?:-[a-z]+)?|claude-(?:opus|sonnet|haiku)-\d[\w.-]*)/g;
   const found = guides.flatMap((file) => (fs.readFileSync(path.join(repoRoot, file), "utf8").match(literal) || []).map((id) => `${file}: ${id}`));
   assert.deepEqual(found, [], "exact model ids outside the policy; name the family instead");
   const guide = fs.readFileSync(path.join(repoRoot, "method", "MODEL_CHOICE.md"), "utf8");
-  for (const needed of ["providers.<id>.families", "sol-previous", "no output from the model this run", "--routing-role-model-exemption", "acef-note add"]) {
+  for (const needed of ["providers.<id>.families", "sol-previous", "no output from the model this run", "0 reasoning tokens and no command run", "--routing-role-model-exemption", "acef-note add"]) {
     assert.ok(guide.includes(needed), `MODEL_CHOICE.md must say: ${needed}`);
   }
 }

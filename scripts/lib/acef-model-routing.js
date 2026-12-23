@@ -89,6 +89,11 @@ function validateModelRoutingPolicy(record) {
       if (provider && moved in provider) throw new Error(`provider ${providerId} ${moved} belongs in the ACEF-owned method/model-review-floors-v1.json, not in a routing policy`);
     }
     validateExemptions(provider?.roleModelExemptions, record.roles, `provider ${providerId} roleModelExemptions`);
+    const families = provider?.families;
+    if (families !== undefined && (!families || typeof families !== "object" || Array.isArray(families))) throw new Error(`provider ${providerId} families must be an object`);
+    for (const [family, model] of Object.entries(families || {})) {
+      if (typeof model !== "string" || !SAFE_MODEL_ID.test(model)) throw new Error(`provider ${providerId} families.${family} has an invalid model`);
+    }
     if (provider?.models && typeof provider.models === "object") {
       for (const [executionClass, model] of Object.entries(provider.models)) {
         if (typeof model === "string" && model.trim() && !SAFE_MODEL_ID.test(model)) throw new Error(`provider ${providerId} models.${executionClass} is not a valid model id`);

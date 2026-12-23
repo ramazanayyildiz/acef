@@ -1,5 +1,15 @@
 # ACEF Changelog
 
+## Unreleased — 2026-12-23 (models)
+
+- **GPT-6.2 Sol is the default OpenAI model, and exact model ids live in one place** (owner decisions 3 and 4B, Ram, 2026-12-23; ACEF-D-2026-12-23-03). Why: main still named 6.1 in the policy, the guide, `AGENTS.md` and an example, so a model change meant editing each of them. Replaces PR #37, which conflicted with main and was about 750 lines.
+  - `method/model-routing-policy-v1.json`: new `providers.<id>.families` map (`sol`, `sol-previous`, `astra`, `terra`, `sonnet`); every OpenAI class moves to `gpt-6.2-sol`; `policyId` → `role-models-2026-12-23`. Astra, Terra and Sonnet keep their ids. The schema and `validateModelRoutingPolicy` accept and check the map; it does not resolve a role.
+  - `method/model-review-floors-v1.json`: `modelRank` is `gpt-6.1-sol` < `gpt-6.2-sol` < `gpt-6-astra`. The OpenAI floors stay on `gpt-6.1-sol`.
+  - `method/MODEL_CHOICE.md`: names families only; new section "Empty review": a sol review that ends normally without reviewing anything (no report, or a report with 0 reasoning tokens and no command run) is repeated once on `sol-previous`, and the outcome is logged. Why: about 14 of 20 B2Press reviews on 6.2 came back empty on 2026-12-20 (b2press-863); there is no comparison with 6.1 yet.
+  - `scripts/test-acef-model-routing` fails when `AGENTS.md`, `README.md`, a method page, a template, a skill, a Slice lane doc or a stack example names an exact id.
+  - Hosts: an untouched `.acef/model-routing-policy.json` moves to 6.2 on the next update; a host that changed a value keeps it, and one pinned to 6.1 stays valid. An active run whose stored override puts a review role on `gpt-6.1-sol` needs `--routing-role-model-exemption`, because 6.1 is now below the policy's model. `review.codex_model` in a host's `slice-method.json` is not touched.
+  - Not taken over from PR #37: the `acef-model` command, the newer-model notice in `acef-version-check` and the separate id scan script.
+
 ## Unreleased — 2026-12-21
 
 - Fixed 4 conformance false-green bugs in `scripts/acef-process-validator` and `claude-plugins/acef-bmad-guard/hooks/acef-bmad-hard-wall.mjs`:
