@@ -1,5 +1,12 @@
 # ACEF Changelog
 
+## Unreleased — 2026-12-23 (slice templates)
+
+- **Test an unverified claim before building on it** (owner decision 2, Ram, 2026-12-23; ACEF-D-2026-12-23-02). Why: four log entries, 220 minutes, for work built on a wrong claim about code or a provider (unusualspace-crm-325, pilanerv2-158, pilanerv2-178, unusualspace-crm-19). The existing "unverifiable claims" part of the dev report is filled in only after the work.
+  - `templates/slice/slice.md` and `templates/slice/review-r2.md`: a step that rests on an unverified code or provider claim tests that claim first.
+  - `templates/slice/review-checklist.md`, new row A8: was the real provider path tried in the provider's test environment? Only when that environment and its key exist and the project owner allowed it; never a real payment or message. Work without a provider writes "uygulanmaz".
+  - Native work has no slice file or checklist, so neither line applies to it. `scripts/slice/selfcheck.sh` checks that both lines stay in the templates.
+
 ## Unreleased — 2026-12-21
 
 - Fixed 4 conformance false-green bugs in `scripts/acef-process-validator` and `claude-plugins/acef-bmad-guard/hooks/acef-bmad-hard-wall.mjs`:
