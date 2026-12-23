@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 "use strict";
 
+const { execFileSync } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
 const {
@@ -26,7 +27,7 @@ const codeReview = resolveRoleRuntime(loaded.record, "code-review");
 const patchAssurance = resolveRoleRuntime(loaded.record, "patch-assurance");
 const conductor = resolveRoleRuntime(loaded.record, "conductor");
 
-if (codeReview.model !== "gpt-6.1-sol" || codeReview.reasoningEffort !== "medium"
+if (codeReview.model !== "gpt-6.2-sol" || codeReview.reasoningEffort !== "medium"
   || codeReview.executionClass !== "semantic-standard") {
   throw new Error("calibrated Code Review route was not resolved");
 }
@@ -42,7 +43,7 @@ if (canonicalRoutingRole("developer", "development") !== "development"
   throw new Error("actor role aliases do not resolve to calibrated policy roles");
 }
 const standardDeveloper = resolveActorRuntime(loaded.record, "developer", "development");
-if (standardDeveloper.model !== "gpt-6.1-sol" || standardDeveloper.reasoningEffort !== "high") {
+if (standardDeveloper.model !== "gpt-6.2-sol" || standardDeveloper.reasoningEffort !== "high") {
   throw new Error("Standard/Fix Developer route was not resolved");
 }
 
@@ -113,7 +114,7 @@ const assert = require("node:assert/strict");
   assert.equal(loaded.record.providers.openai.roleModels, undefined, "openai must not ship a roleModels default");
   for (const role of Object.keys(expected)) {
     const runtime = resolveRoleRuntime(loaded.record, role, "openai");
-    assert.equal(runtime.model, "gpt-6.1-sol");
+    assert.equal(runtime.model, "gpt-6.2-sol");
     assert.equal(runtime.modelSource, "class");
   }
 }
@@ -136,7 +137,7 @@ const assert = require("node:assert/strict");
   assert.deepEqual(runRoutingSelection({ routingProvider: "anthropic", routingRoleModels: { atdd: "x" }, routingRoleModelExemptions: { "code-review": "r" } }),
     { provider: "anthropic", roleModels: { atdd: "x" }, exemptions: { "code-review": "r" } });
   assert.deepEqual(runRoutingSelection({}), { provider: null, roleModels: null, exemptions: null });
-  assert.equal(resolveRoleRuntime(loaded.record, "patch-assurance", runRoutingSelection({})).model, "gpt-6.1-sol");
+  assert.equal(resolveRoleRuntime(loaded.record, "patch-assurance", runRoutingSelection({})).model, "gpt-6.2-sol");
   // A host policy copy that names a role wins over ACEF's per-role default (it is the loaded policy).
   const host = structuredClone(loaded.record);
   host.providers.anthropic.roleModels.development = "claude-opus-5-5";
@@ -151,13 +152,15 @@ const assert = require("node:assert/strict");
   const floorsFile = loadReviewFloors();
   assert.equal(path.relative(repoRoot, floorsFile.path), path.join("method", "model-review-floors-v1.json"));
   const floors = floorsFile.record;
-  assert.deepEqual(floors.providers.openai.modelRank, ["gpt-6.1-sol", "gpt-6-astra"], "astra ranks above sol; terra stays unranked");
+  assert.deepEqual(floors.providers.openai.modelRank, ["gpt-6.1-sol", "gpt-6.2-sol", "gpt-6-astra"], "astra ranks above every sol; terra stays unranked");
   assert.deepEqual(floors.providers.anthropic.modelRank, ["claude-sonnet-5-5", "opus"]);
   assert.deepEqual(floors.providers.anthropic.familyFloors, { opus: "claude-opus-5-5" });
-  // The shipped floors equal the shipped resolved model per review role, so the two cannot drift.
+  // The shipped floors equal the shipped resolved model per review role, so the two cannot drift. OpenAI's floor is one
+  // Sol behind on purpose (owner decision 2026-12-23): an empty review is repeated once on the previous Sol.
   for (const providerId of Object.keys(floors.providers)) {
     for (const role of REVIEW_ROLES) {
-      assert.equal(floors.providers[providerId].reviewModelFloors[role], resolveRoleRuntime(loaded.record, role, providerId).model, `${providerId} ${role} floor`);
+      const expectedFloor = providerId === "openai" ? "gpt-6.1-sol" : resolveRoleRuntime(loaded.record, role, providerId).model;
+      assert.equal(floors.providers[providerId].reviewModelFloors[role], expectedFloor, `${providerId} ${role} floor`);
     }
   }
   // Floors and ranks no longer live in a routing policy.
@@ -341,6 +344,59 @@ const assert = require("node:assert/strict");
     const bad = structuredClone(floors);
     bad.providers.anthropic.familyFloors = familyFloors;
     assert.throws(() => validateReviewFloors(bad), pattern);
+  }
+}
+{
+  // Owner decision 2026-12-23 (Ram): the OpenAI default is GPT-6.2 Sol and exact ids live in one place, the policy's
+  // providers.<id>.families map. sol-previous is the model an empty Sol review is repeated on once.
+  const openai = loaded.record.providers.openai;
+  assert.deepEqual(openai.families,
+    { sol: "gpt-6.2-sol", "sol-previous": "gpt-6.1-sol", astra: "gpt-6-astra", terra: "gpt-6.1-terra" });
+  assert.deepEqual(loaded.record.providers.anthropic.families, { sonnet: "claude-sonnet-5-5" });
+  assert.deepEqual([...new Set(Object.values(openai.models))], [openai.families.sol], "every openai class runs the sol family");
+  assert.deepEqual([...new Set(Object.values(loaded.record.providers.anthropic.models))], [loaded.record.providers.anthropic.families.sonnet]);
+
+  // The floor stays on the previous Sol, so a host pinned to it stays valid and the one repeat is above the floor.
+  const floors = loadReviewFloors().record.providers.openai;
+  assert.equal(floors.reviewModelFloors["code-review"], openai.families["sol-previous"]);
+  const pinned = structuredClone(loaded.record);
+  for (const executionClass of Object.keys(pinned.providers.openai.models)) pinned.providers.openai.models[executionClass] = "gpt-6.1-sol";
+  validateModelRoutingPolicy(pinned);
+  assert.deepEqual(policyFloorViolations(pinned, loadReviewFloors().record), [], "a host policy pinned to 6.1 passes the floors");
+
+  // Repeating an admitted review on the previous Sol is a run override below the policy model: refused without the
+  // recorded exemption, resolved with it, and the other roles keep the default.
+  const repeat = { provider: "openai", roleModels: { "code-review": openai.families["sol-previous"] } };
+  assert.throws(() => resolveRoleRuntime(loaded.record, "code-review", repeat), /routing-role-model-exemption/);
+  const exempted = { ...repeat, exemptions: { "code-review": "empty gpt-6.2-sol review, one repeat" } };
+  assert.equal(resolveRoleRuntime(loaded.record, "code-review", exempted).model, "gpt-6.1-sol");
+  assert.equal(resolveRoleRuntime(loaded.record, "patch-assurance", exempted).model, "gpt-6.2-sol");
+
+  for (const [families, pattern] of [
+    [["gpt-6.2-sol"], /families must be an object/],
+    [{ sol: "bad model" }, /families\.sol has an invalid model/],
+    [{ sol: 6 }, /families\.sol has an invalid model/],
+  ]) {
+    const bad = structuredClone(loaded.record);
+    bad.providers.openai.families = families;
+    assert.throws(() => validateModelRoutingPolicy(bad), pattern);
+  }
+  const familySchema = JSON.parse(fs.readFileSync(path.join(repoRoot, "schemas", "model-routing-policy-v1.schema.json"), "utf8"))
+    .properties.providers.additionalProperties.properties.families;
+  assert.equal(familySchema.additionalProperties.pattern, `^${MODEL_ID_SOURCE}$`, "the schema declares families");
+
+  // Guides, templates and examples name the family; only the policy and the floors carry an exact id. SOURCES.md
+  // records what the source projects ran.
+  const guides = execFileSync("git", ["-C", repoRoot, "ls-files", "-z", "--", "AGENTS.md", "README.md", "method/*.md", "templates",
+    "skills", "docs/slice-lane", "stacks/*/README.md", "stacks/*/examples"], { encoding: "utf8" })
+    .split("\0").filter((file) => file && file !== "docs/slice-lane/SOURCES.md");
+  assert.ok(guides.includes("method/MODEL_CHOICE.md") && guides.includes("stacks/laravel/examples/slice-method.example.json"));
+  const literal = /\b(?:gpt-\d[\w.]*(?:-[a-z]+)?|claude-(?:opus|sonnet|haiku)-\d[\w.-]*)/g;
+  const found = guides.flatMap((file) => (fs.readFileSync(path.join(repoRoot, file), "utf8").match(literal) || []).map((id) => `${file}: ${id}`));
+  assert.deepEqual(found, [], "exact model ids outside the policy; name the family instead");
+  const guide = fs.readFileSync(path.join(repoRoot, "method", "MODEL_CHOICE.md"), "utf8");
+  for (const needed of ["providers.<id>.families", "sol-previous", "no output from the model this run", "--routing-role-model-exemption", "acef-note add"]) {
+    assert.ok(guide.includes(needed), `MODEL_CHOICE.md must say: ${needed}`);
   }
 }
 {
