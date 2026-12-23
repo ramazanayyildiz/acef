@@ -214,6 +214,8 @@ for (const shape of [null, false, {}]) {
   main.profile = "full";
   fs.writeFileSync(path.join(repo, "docs/ai/ACEF_INSTALLATION.json"), `${JSON.stringify(main, null, 2)}\n`);
   for (const rel of GUARD) fs.rmSync(path.join(wt, rel));
+  // An update refuses uncommitted changes (scripts/test-acef-update-guards), so both hosts commit their choice first.
+  for (const checkout of [repo, wt]) git(checkout, ["commit", "-qam", "profile choice"]);
   const out = run("update-acef-installation", ["--repo", repo, "--all-worktrees"]);
   assert.equal((out.match(/no recorded profile; BMAD guard files are absent/g) || []).length, 1, "only the profile-less worktree warns");
   for (const rel of GUARD) assert.ok(exists(repo, rel), `recorded full worktree keeps ${rel}`);

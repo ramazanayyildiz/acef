@@ -50,7 +50,7 @@ const SKILL = ".codex/skills/map-codebase/SKILL.md";
     ["detached HEAD", () => git(repo, "checkout", "-q", "--detach"), /detached HEAD/],
   ]) {
     dirty();
-    fs.rmSync(path.join(repo, ".acef", "local"), { recursive: true, force: true });
+    fs.rmSync(path.join(repo, ".acef"), { recursive: true, force: true }); // only the untracked local metadata
     const before = snapshot(repo);
     for (const args of [[], ["--profile", "core"]]) {
       const result = update(repo, ...args);

@@ -1,5 +1,13 @@
 # ACEF Changelog
 
+## Unreleased — 2026-12-23 (updater)
+
+- **`update-acef-installation` protects the host's checkout and its choices** (owner decision 6, Ram, 2026-12-23; ACEF-D-2026-12-23-05).
+  - It refuses a checkout with uncommitted or untracked changes, or with a detached HEAD, before anything is written. With `--all-worktrees` such a checkout is skipped and named (`SKIPPED_WORKTREE`), the others are updated, and the command fails when none is left. A repository without any commit is still allowed. Why: an update left 50 uncommitted files in each of two detached CursorPanel gate checkouts and stopped a landing (cursorpanel-119, 120).
+  - It does not bring back a skill, template or slice script the host removed. A file in the committed record's install hashes that the committed tree no longer has goes to `components.<name>.declined` in `docs/ai/ACEF_INSTALLATION.json`; taking it off that list installs it again. This also holds with an explicit `--profile`. Ignored paths, uncommitted deletions and everything under `.acef` are still restored. Why: CRM dropped the same 39 files after every update (unusualspace-crm-827); its record needs no edit, the next update recognises them.
+  - It prints the CHANGELOG headings the host has not read (`acef-version-check`) before it moves the version stamp. Why: updating first hid them (unusualspace-crm-831).
+  - Hosts: commit or stash before an update, and run it on a branch. `scripts/test-acef-update-guards` covers the three rules.
+
 ## Unreleased — 2026-12-21
 
 - Fixed 4 conformance false-green bugs in `scripts/acef-process-validator` and `claude-plugins/acef-bmad-guard/hooks/acef-bmad-hard-wall.mjs`:

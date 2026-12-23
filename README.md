@@ -498,7 +498,8 @@ ACEF separates implementation review from process review:
   while lifetime totals remain visible. Full and existing objectives retain v1 accounting.
 - **Worktree freshness handshake** refuses new admitted work when the installed runtime or its recorded ACEF source
   digest changed. Refresh every linked worktree with
-  `scripts/update-acef-installation --repo /path/to/repo --all-worktrees`.
+  `scripts/update-acef-installation --repo /path/to/repo --all-worktrees`. Worktrees with uncommitted changes or a
+  detached HEAD are skipped and named.
 
 - **Preflight artifact** (`docs/ai/ACEF_PREFLIGHT.md` by default) is required before admitted ACEF planning, implementation, test
   generation, release, or done-state changes. It records route/lane/track, required skills, resolved paths, adapter

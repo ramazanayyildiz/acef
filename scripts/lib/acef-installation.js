@@ -309,7 +309,32 @@ function gitHasCommit(repoRoot, commit) {
  *   removeStale(prefix, keepRelPaths): deletes recorded files under prefix that ACEF no longer ships, when unmodified.
  *   finish() prints the kept lines and returns { files, kept }.
  */
-function createOwnedFileWriter(targetRepo, sourceRoot, componentName) {
+/**
+ * Which files of a component the host declined (owner decision 2026-12-23): listed under components.<name>.declined, or
+ * in the install hashes of the committed record while the committed tree no longer has them. An ignored path is missing
+ * from every new checkout and an uncommitted deletion is not a decision, so neither counts; nor does a file the host
+ * has again.
+ */
+function hostDeclinedFiles(targetRepo, componentName) {
+  const listed = new Set(readCommittedManifest(targetRepo)?.components?.[componentName]?.declined || []);
+  const git = (args) => cp.spawnSync("git", ["-C", targetRepo, ...args], { stdio: "ignore" }).status;
+  const recordRel = path.relative(targetRepo, manifestPath(targetRepo)).split(path.sep).join("/");
+  const committed = runGit(targetRepo, ["show", `HEAD:./${recordRel}`]);
+  const installed = committed ? JSON.parse(committed).components?.[componentName]?.files || {} : {};
+  return (rel) => {
+    if (fs.existsSync(path.join(targetRepo, rel))) return false;
+    if (listed.has(rel)) return true;
+    return Boolean(installed[rel]) && git(["cat-file", "-e", `HEAD:./${rel}`]) !== 0 && git(["check-ignore", "-q", "--", rel]) === 1;
+  };
+}
+
+function printDeclined(declined, componentName) {
+  if (!declined.length) return;
+  console.log(`${componentName}: ${declined.length} file(s) declined by the host, not installed: ${declined.join(", ")}. `
+    + `To get one back, take it off components.${componentName}.declined in docs/ai/ACEF_INSTALLATION.json`);
+}
+
+function createOwnedFileWriter(targetRepo, sourceRoot, componentName, { hostMayDecline = false } = {}) {
   const manifest = readInstallationManifest(targetRepo) || {};
   const previous = manifest.components?.[componentName] || {};
   const recordedHashes = previous.files && typeof previous.files === "object" ? previous.files : null;
@@ -324,6 +349,8 @@ function createOwnedFileWriter(targetRepo, sourceRoot, componentName) {
   };
   const files = {};
   const kept = [];
+  const declined = [];
+  const isDeclined = hostMayDecline ? hostDeclinedFiles(targetRepo, componentName) : () => false;
 
   // The hash the host copy must equal to count as unmodified, or a reason why there is none.
   function baseline(relTarget, opts) {
@@ -343,6 +370,10 @@ function createOwnedFileWriter(targetRepo, sourceRoot, componentName) {
     const buffer = Buffer.isBuffer(content) ? content : Buffer.from(content);
     const next = sha256(buffer);
     const target = path.join(targetRepo, rel);
+    if (isDeclined(rel)) {
+      declined.push(rel);
+      return "declined";
+    }
     if (fs.existsSync(target)) {
       const current = sha256(fs.readFileSync(target));
       if (current === next) {
@@ -399,8 +430,9 @@ function createOwnedFileWriter(targetRepo, sourceRoot, componentName) {
         : `kept host copy ${item.path} (${item.reason}; compare with ACEF by hand)`);
     }
     if (kept.length) console.log(`${label}: kept ${kept.length} host file(s); the ACEF version was not written for them`);
+    printDeclined(declined, componentName);
     const sorted = Object.fromEntries(Object.entries(files).sort(([a], [b]) => a.localeCompare(b)));
-    return { files: sorted, kept };
+    return { files: sorted, kept, declined: declined.sort() };
   }
 
   return { targetRepo, write, removeOwned, removeStale, finish };
@@ -519,7 +551,9 @@ module.exports = {
   BMAD_GUARD_FILES,
   chooseUpdateProfile,
   createOwnedFileWriter,
+  hostDeclinedFiles,
   persistProfileChoice,
+  printDeclined,
   installedSourceBaseline,
   mergeHostConfig,
   mergeHostJson,

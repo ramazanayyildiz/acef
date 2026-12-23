@@ -31,6 +31,16 @@ Refreshes a target repo from this ACEF checkout:
   4. docs/ai/ACEF_INSTALLATION.json source/version stamp
   5. .acef/CANONICAL_ROOT explicit portable root marker
 
+Before anything is written (owner decision 2026-12-23):
+- a checkout with uncommitted or untracked changes, or with a detached HEAD, is refused: commit or stash first, and
+  update on a branch. With --all-worktrees such a checkout is skipped and named (SKIPPED_WORKTREE), the others are
+  updated. A repository without any commit is allowed (first setup).
+- the CHANGELOG headings the host has not read yet are printed (scripts/acef-version-check), because the update moves
+  the version stamp past them.
+A skill, template or slice script that ACEF installed and the host removed is recorded under
+components.<name>.declined in docs/ai/ACEF_INSTALLATION.json and not installed again; take it off that list to get it
+back. Files under .acef are always restored.
+
 A file the host changed since ACEF installed it is kept and reported ("kept host-modified <path>"), never overwritten;
 .acef/model-routing-policy.json is merged (host values kept, only new keys added).
 
@@ -113,6 +123,42 @@ function targetWorktrees(repo, allWorktrees) {
   return [...new Set(targets)];
 }
 
+function gitOutput(repo, args) {
+  const result = cp.spawnSync("git", ["-C", repo, ...args], { encoding: "utf8", maxBuffer: 1 << 28 });
+  return result.status === 0 ? result.stdout : null;
+}
+
+// Why this checkout must not be written to, or "" (owner decision 2026-12-23): an update once left 50 uncommitted files
+// in each of two detached gate checkouts and stopped a landing. No git checkout or no commit yet: nothing to protect.
+function refusalReason(repo) {
+  if (gitOutput(repo, ["rev-parse", "--verify", "--quiet", "HEAD"]) === null) return "";
+  if (gitOutput(repo, ["symbolic-ref", "--quiet", "HEAD"]) === null) return "detached HEAD; update on a branch";
+  const status = gitOutput(repo, ["status", "--porcelain", "--", "."]);
+  if (status === null) return "git status failed";
+  const changes = status.split("\n").filter(Boolean);
+  return changes.length ? `${changes.length} uncommitted change(s), first: ${changes[0].slice(3)}; commit or stash first` : "";
+}
+
+function usableTargets(targets, allWorktrees) {
+  const usable = [];
+  for (const target of targets) {
+    const reason = refusalReason(target);
+    if (!reason) usable.push(target);
+    else if (allWorktrees) console.log(`SKIPPED_WORKTREE ${target} (${reason})`);
+    else throw new Error(`${target} was not updated: ${reason}`);
+  }
+  if (!usable.length) throw new Error("no checkout to update");
+  return usable;
+}
+
+// The update moves the version stamp, after which acef-version-check no longer lists these headings.
+function printUnreadHeadings(sourceRoot, targetRepo) {
+  const script = path.join(sourceRoot, "scripts", "acef-version-check");
+  if (!readCommittedManifest(targetRepo) || !fs.existsSync(script)) return;
+  const result = cp.spawnSync("python3", ["-I", script, "--repo", targetRepo], { encoding: "utf8" });
+  console.log(result.stdout ? result.stdout.trimEnd() : "unread CHANGELOG headings could not be listed; run scripts/acef-version-check");
+}
+
 // Re-apply exactly what was selected before (owner decision 2026-10-25): a selective install must never silently
 // grow into a full one. A record without a profile is decided by chooseUpdateProfile (owner decision 2026-10-27): a
 // guard the host removed is never reinstalled without an explicit --profile full.
@@ -158,7 +204,7 @@ function updateTarget(sourceRoot, targetRepo, opts) {
 try {
   const opts = parseArgs(process.argv.slice(2));
   const sourceRoot = resolveSourceRoot(opts.repo);
-  const targets = targetWorktrees(opts.repo, opts.allWorktrees);
+  const targets = usableTargets(targetWorktrees(opts.repo, opts.allWorktrees), opts.allWorktrees);
   // Review floors are checked for every target before any target is written: a rejection leaves each host
   // byte-identical (owner decision 2026-10-27).
   const preflightPath = path.join(sourceRoot, "scripts", "lib", "acef-routing-preflight.js");
@@ -170,6 +216,7 @@ try {
     }
   }
   for (const targetRepo of targets) {
+    printUnreadHeadings(sourceRoot, targetRepo);
     updateTarget(sourceRoot, targetRepo, opts);
   }
 } catch (error) {

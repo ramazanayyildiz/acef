@@ -14,7 +14,8 @@
       "CHANGELOG.md#Installation versioning and update path",
       "README.md#Install & use",
       "CHANGELOG.md#Unreleased — Host fork gates ported upstream; updates keep host-modified files (2026-10-27)",
-      "CHANGELOG.md#Unreleased — Updates never reinstall a BMAD guard the host removed (2026-10-27)"
+      "CHANGELOG.md#Unreleased — Updates never reinstall a BMAD guard the host removed (2026-10-27)",
+      "CHANGELOG.md#Unreleased — 2026-12-23 (updater)"
     ],
     "cli": [
       "scripts/acef-status",
@@ -31,7 +32,8 @@
       "scripts/test-acef-host-file-preservation",
       "scripts/test-install-acef-skills",
       "scripts/test-install-acef-tools",
-      "scripts/test-acef-install-profiles"
+      "scripts/test-acef-install-profiles",
+      "scripts/test-acef-update-guards"
     ],
     "targetRepo": [
       "docs/ai/installation-evidence/pilaner-acef-installation.json"
@@ -39,7 +41,8 @@
   },
   "limitations": [
     "ACEF does not yet have a semantic release number; the installed version is the source checkout path plus git commit and dirty/clean state.",
-    "The target-local update command requires the recorded source checkout path to remain available."
+    "The target-local update command requires the recorded source checkout path to remain available.",
+    "Only update-acef-installation refuses an unclean or detached checkout; the single installers (install-acef-tools, install-acef-skills, install-acef-slice-kit, install-acef-bmad-guard) do not check it. Declined files are kept for skills and the Slice lane kit, not for the .acef runtime."
   ],
   "evidence": [
     {
@@ -75,6 +78,11 @@
       "layer": "tests",
       "ref": "scripts/test-acef-install-profiles",
       "note": "2026-10-27: an update without --profile on a record without a profile uses core when the record lists bmadGuard and a guard file is missing (warning, bmadGuard dropped, no guard files or pre-commit call written); guard present stays full; explicit --profile full reinstalls; a recorded profile is reused. First install via install-acef-tools records no profile (scripts/test-install-acef-tools)."
+    },
+    {
+      "layer": "tests",
+      "ref": "scripts/test-acef-update-guards",
+      "note": "2026-12-23: changed, untracked and detached checkouts are refused and stay byte-identical; --all-worktrees skips and names them; removed skill and template files are recorded as declined and stay out over two updates, also with --profile, and come back when taken off the list; ignored paths, uncommitted deletions and runtime files are restored; unread CHANGELOG headings are printed before the stamp moves."
     }
   ],
   "createdAt": "2026-06-25"

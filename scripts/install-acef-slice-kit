@@ -8,7 +8,7 @@
 const crypto = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
-const { readCommittedManifest, sourceInfo, writeInstallationManifest } = require("./lib/acef-installation");
+const { hostDeclinedFiles, printDeclined, readCommittedManifest, sourceInfo, writeInstallationManifest } = require("./lib/acef-installation");
 
 const sourceRoot = path.resolve(__dirname, "..");
 
@@ -81,8 +81,14 @@ function main() {
   const p = plan(opts, previous);
   const files = {};
   const kept = [];
+  const declined = [];
+  const isDeclined = hostDeclinedFiles(opts.repo, "sliceKit");
   for (const item of p.owned) {
     const target = path.join(opts.repo, item.to);
+    if (isDeclined(item.to)) {
+      declined.push(item.to);
+      continue;
+    }
     const next = sha(item.content);
     if (fs.existsSync(target)) {
       const current = sha(fs.readFileSync(target));
@@ -107,13 +113,15 @@ function main() {
     console.log(`Created host config (edit it for this project): ${item.to}`);
   }
   for (const file of kept) console.log(`KEPT_HOST_EDIT ${file} (differs from the ACEF copy; merge by hand)`);
-  console.log(`Installed Slice lane kit: ${p.owned.length - kept.length} file(s) written, ${kept.length} kept`);
+  printDeclined(declined, "sliceKit");
+  console.log(`Installed Slice lane kit: ${p.owned.length - kept.length - declined.length} file(s) written, ${kept.length} kept`);
   const sorted = Object.fromEntries(Object.entries(files).sort(([a], [b]) => a.localeCompare(b)));
   console.log(`Updated ACEF installation manifest: ${writeInstallationManifest(opts.repo, sourceRoot, "sliceKit", {
     templatesDir: p.templatesDir,
     scriptsDir: p.scriptsDir,
     ...(p.stack ? { stack: p.stack } : {}),
     files: sorted,
+    ...(declined.length ? { declined: declined.sort() } : {}),
   })}`);
 }
 
