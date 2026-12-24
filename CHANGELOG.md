@@ -4,8 +4,9 @@
 
 - **Test an unverified claim before building on it** (owner decision 2, Ram, 2026-12-23; ACEF-D-2026-12-23-02). Why: four log entries, 220 minutes, for work built on a wrong claim about code or a provider (unusualspace-crm-325, pilanerv2-158, pilanerv2-178, unusualspace-crm-19). The existing "unverifiable claims" part of the dev report is filled in only after the work.
   - `templates/slice/slice.md` and `templates/slice/review-r2.md`: a step that rests on an unverified code or provider claim tests that claim first.
-  - `templates/slice/review-checklist.md`, new row A8: was the real provider path tried in the provider's test environment? Only when that environment and its key exist and the project owner allowed it; never a real payment or message. The answer goes into the review report, not into a new evidence file (R-7); a missing provider, test environment, key or permission is written as "uygulanmaz".
-  - Native work has no slice file or checklist, so neither line applies to it. `scripts/slice/selfcheck.sh` checks that both lines stay in the templates.
+  - `templates/slice/review-checklist.md`, new row A8: was the real provider path tried in the provider's test environment? Only when that environment and its key exist and the project owner allowed it; never a real payment or message. The answer goes into the review report, not into a new evidence file (R-7); a missing provider, test environment, key or permission is written as "uygulanmaz", a path that could have been tried but was not as "denenmedi: <reason>".
+  - `method/SLICE_LANE.md` step 5: a fix after a REVISE that rests on such a claim tests it first too.
+  - Native work has no slice file or checklist, so neither line applies to it. `scripts/slice/selfcheck.sh` checks that these lines stay.
 
 ## Unreleased — 2026-12-21
 
