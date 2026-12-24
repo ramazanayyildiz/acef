@@ -10,6 +10,7 @@
 #       id is no verdict
 #   I   ids: a listed case without a row, a row twice, an id the list does not have
 #   C   "CASES:": the line, its total against the case list, each count against the rows
+#   X   the inputs of the independent review of PR #44: listed cases that disappeared, table boundaries, backlog ids
 #   U   usage and unreadable config exit 2; --review belongs to "check"
 set -u
 HERE=$(cd "$(dirname "$0")/.." && pwd -P)    # scripts/slice
@@ -190,6 +191,34 @@ fresh; sed -i.bak '/^CASES:/d' "$RP"; fails "C1 no CASES line" "the report needs
 fresh; edit "$RP" " · backlog 1" ""; fails "C2 a CASES line that leaves out a count" "the report needs exactly one CASES line"
 fresh; edit "$RP" "CASES: 5" "CASES: 4"; fails "C3 the total differs from the case list" "CASES says 4, the case list has 5"
 fresh; edit "$RP" "PASS 1 ·" "PASS 2 ·"; fails "C4 a count differs from the rows" "CASES says PASS 2, the report has 1 such row(s)"
+
+# ---- X the inputs of the independent review of PR #44 (round 1), as the reviewer gave them ----
+passes() { local out rc; out=$(stage "$RP"); rc=$?; check "$rc" 0 "$1 -> PASS"; [ "$rc" = 0 ] || printf '%s\n' "$out" | sed 's/^/     | /'; }
+mini() { # [<verdict cell>] [<id>]: one listed case TC-1, one report row
+    local cell=${1:-PASS} id=${2:-TC-1} p=0 e=0 w=0 b=0
+    case "$cell" in PASS*) p=1 ;; EXTERNAL*) e=1 ;; CASE-WRONG*) w=1 ;; backlog*) b=1 ;; esac
+    config "\"stage_tour_cases\": \"$CL\", "
+    printf '| ID | Goal |\n|---|---|\n| TC-1 | test |' > "$CL"
+    printf 'Tour date: %s\nCASES: 1 · PASS %s · FAIL 0 · CASE-WRONG %s · EXTERNAL %s · backlog %s\n\n| ID | Verdict |\n|---|---|\n| %s | %s |' \
+        "$(day 0)" $p $w $e $b "$id" "$cell" > "$RP"
+}
+bom() { { printf '\357\273\277'; cat "$1"; } > "$1.bom" && mv "$1.bom" "$1"; }
+SECOND='\n\n## Next\n\n| ID | Goal |\n|---|---|\n| TC-2 | test |'
+mini; passes "X0 the reviewer's fixture"
+mini; printf '\n\nTC-2 | test |' >> "$CL"; fails "X1 a listed row cut off from its table, without its leading pipe" "case list has 1 line(s) with a \"|\" outside an ID table: 'TC-2 | test |'"
+mini PASS TC-2; printf "$SECOND" >> "$CL"; bom "$CL"; fails "X2 a byte order mark before the first list table" "1 listed case(s) without a verdict or backlog id: TC-1"
+mini PASS TC-2; edit "$CL" '|---|---|' '|---|x---|'; printf "$SECOND" >> "$CL"; fails "X3 an ID header with a malformed separator" "case list has 3 line(s) with a \"|\" outside an ID table: '| ID | Goal |', '|---|x---|', '| TC-1 | test |'"
+mini; bom "$RP"; passes "X4 a byte order mark before the report's date"
+mini; sed -i.bak 's/^|/    |/' "$RP"; fails "X5 verdict rows indented by four spaces" "1 listed case(s) without a verdict or backlog id: TC-1"
+mini; edit "$RP" '| ID | Verdict |' '<!--\n| ID | Verdict |'; printf '\n\n-->' >> "$RP"; fails "X6 verdict rows in an HTML comment" "1 listed case(s) without a verdict or backlog id: TC-1"
+mini; edit "$RP" "Tour date: $(day 0)" "<!--\nTour date: $(day 0)\n-->"; fails "X7 the date in an HTML comment" "the report needs exactly one Tour date line, it has 0"
+mini; printf '\n> Lead note' >> "$RP"; passes "X8 a blockquote directly after the last row"
+for v in 'EXTERNAL — no time' 'EXTERNAL — ayar kapalı' 'CASE-WRONG — fixture not available' 'EXTERNAL — no  fixture' 'EXTERNAL — data is shared' \
+         'CASE-WRONG — decision D-42 requires shared data across workspaces' 'backlog <id123>' 'backlog TBD' 'backlog ?' 'backlog -'; do
+    mini "$v"; fails "X9 '$v'" "TC-1 has no valid verdict: "
+done
+mini 'CASE-WRONG — decision D-42 requires shared data across workspaces · backlog B-77'; passes "X10 the same words next to a backlog id"
+for v in 'backlog [B-77](https://example.test/77)' 'backlog [#123](https://example.test/123)' '[backlog #123](https://example.test/123)' 'backlog #123'; do mini "$v"; passes "X11 '$v'"; done
 
 # ---- U usage ----
 stage >/dev/null; check "$?" 2 "U1 no report argument -> 2"
