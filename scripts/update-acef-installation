@@ -131,12 +131,13 @@ function gitOutput(repo, args) {
 // Why this checkout must not be written to, or "" (owner decision 2026-12-23): an update once left 50 uncommitted files
 // in each of two detached gate checkouts and stopped a landing. No git checkout or no commit yet: nothing to protect.
 function refusalReason(repo) {
+  if (!fs.existsSync(repo)) return "the folder is gone; run git worktree prune";
   if (gitOutput(repo, ["rev-parse", "--verify", "--quiet", "HEAD"]) === null) return "";
   if (gitOutput(repo, ["symbolic-ref", "--quiet", "HEAD"]) === null) return "detached HEAD; update on a branch";
-  const status = gitOutput(repo, ["status", "--porcelain", "--", "."]);
+  const status = gitOutput(repo, ["status", "--porcelain", "--untracked-files=normal", "--", "."]);
   if (status === null) return "git status failed";
   const changes = status.split("\n").filter(Boolean);
-  return changes.length ? `${changes.length} uncommitted change(s), first: ${changes[0].slice(3)}; commit or stash first` : "";
+  return changes.length ? `${changes.length} uncommitted change(s), first: ${changes[0].slice(3)}; commit, ignore or stash (git stash -u) first` : "";
 }
 
 function usableTargets(targets, allWorktrees) {
@@ -151,11 +152,13 @@ function usableTargets(targets, allWorktrees) {
   return usable;
 }
 
-// The update moves the version stamp, after which acef-version-check no longer lists these headings.
+// The update moves the version stamp to this checkout's HEAD, after which acef-version-check no longer lists these
+// headings; so compare with that HEAD, which may be ahead of origin/main.
 function printUnreadHeadings(sourceRoot, targetRepo) {
   const script = path.join(sourceRoot, "scripts", "acef-version-check");
   if (!readCommittedManifest(targetRepo) || !fs.existsSync(script)) return;
-  const result = cp.spawnSync("python3", ["-I", script, "--repo", targetRepo], { encoding: "utf8" });
+  const result = cp.spawnSync("python3", ["-I", script, "--repo", targetRepo, "--to", "HEAD"],
+    { encoding: "utf8", env: { ...process.env, ACEF_SOURCE: sourceRoot } });
   console.log(result.stdout ? result.stdout.trimEnd() : "unread CHANGELOG headings could not be listed; run scripts/acef-version-check");
 }
 

@@ -14,10 +14,11 @@ process.on("exit", () => fs.rmSync(base, { recursive: true, force: true }));
 
 const git = (repo, ...args) => cp.execFileSync("git", ["-C", repo, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
   "-c", "commit.gpgsign=false", ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
-const run = (script, ...args) => {
-  const result = cp.spawnSync(process.execPath, [path.join(root, "scripts", script), ...args], { cwd: root, encoding: "utf8" });
+const runFrom = (kit, script, ...args) => {
+  const result = cp.spawnSync(process.execPath, [path.join(kit, "scripts", script), ...args], { cwd: kit, encoding: "utf8" });
   return { code: result.status, out: result.stdout + result.stderr, stdout: result.stdout };
 };
+const run = (script, ...args) => runFrom(root, script, ...args);
 const update = (repo, ...args) => run("update-acef-installation", "--repo", repo, ...args);
 const exists = (repo, rel) => fs.existsSync(path.join(repo, rel));
 const recordPath = (repo) => path.join(repo, "docs", "ai", "ACEF_INSTALLATION.json");
@@ -47,6 +48,10 @@ const SKILL = ".codex/skills/map-codebase/SKILL.md";
   for (const [label, dirty, reason] of [
     ["changed file", () => fs.writeFileSync(path.join(repo, "app.txt"), "work in progress\n"), /uncommitted change.*app\.txt/],
     ["untracked file", () => fs.writeFileSync(path.join(repo, "new.txt"), "work in progress\n"), /uncommitted change.*new\.txt/],
+    ["untracked file hidden by git config", () => {
+      git(repo, "config", "status.showUntrackedFiles", "no");
+      fs.writeFileSync(path.join(repo, "new.txt"), "work in progress\n");
+    }, /uncommitted change.*new\.txt/],
     ["detached HEAD", () => git(repo, "checkout", "-q", "--detach"), /detached HEAD/],
   ]) {
     dirty();
@@ -62,6 +67,7 @@ const SKILL = ".codex/skills/map-codebase/SKILL.md";
     }
     git(repo, "checkout", "-q", "main");
     git(repo, "reset", "-q", "--hard");
+    git(repo, "config", "status.showUntrackedFiles", "normal");
     git(repo, "clean", "-qfd");
   }
   const clean = update(repo);
@@ -82,6 +88,9 @@ const SKILL = ".codex/skills/map-codebase/SKILL.md";
   const dirty = path.join(base, "many-dirty");
   git(repo, "worktree", "add", "-q", "--detach", detached);
   git(repo, "worktree", "add", "-q", "-b", "work", dirty);
+  const gone = path.join(base, "many-gone");
+  git(repo, "worktree", "add", "-q", "-b", "gone", gone);
+  fs.rmSync(gone, { recursive: true });
   fs.writeFileSync(path.join(dirty, "app.txt"), "work in progress\n");
   const before = [snapshot(detached), snapshot(dirty)];
   const result = update(repo, "--all-worktrees");
@@ -89,6 +98,8 @@ const SKILL = ".codex/skills/map-codebase/SKILL.md";
   assert.match(result.stdout, /UPDATED_WORKTREE \S*many\n/);
   assert.match(result.stdout, /SKIPPED_WORKTREE \S*many-detached \(detached HEAD/);
   assert.match(result.stdout, /SKIPPED_WORKTREE \S*many-dirty \(1 uncommitted change/);
+  assert.match(result.stdout, /SKIPPED_WORKTREE \S*many-gone \(.*git worktree prune/);
+  assert.ok(!fs.existsSync(gone), "a deleted worktree is not created again");
   assert.deepEqual([snapshot(detached), snapshot(dirty)], before);
   git(repo, "checkout", "-q", "--detach");
   const none = update(repo, "--all-worktrees");
@@ -172,4 +183,71 @@ const SKILL = ".codex/skills/map-codebase/SKILL.md";
   assert.ok(heading >= 0 && heading < result.stdout.indexOf("Installed "), "headings come before the first write");
   assert.notEqual(record(repo).components.sliceKit.sourceCommit, old, "the stamp moved");
 }
+
+// 6. The list outlives an update with a smaller profile that does not look at every file on it.
+{
+  const repo = host("profiles");
+  const kept = ".codex/skills/spec-readiness/SKILL.md";
+  assert.equal(update(repo, "--profile", "core").code, 0);
+  commitAll(repo, "core profile");
+  assert.ok(exists(repo, SKILL) && exists(repo, kept));
+  for (const rel of [SKILL, kept]) fs.rmSync(path.join(repo, path.dirname(rel)), { recursive: true });
+  commitAll(repo, "drop two skills");
+  for (const profile of ["core", "slice", "core"]) {
+    const result = update(repo, "--profile", profile);
+    assert.equal(result.code, 0, result.out);
+    assert.ok(!exists(repo, SKILL) && !exists(repo, kept), `${profile}: both stay removed`);
+    assert.ok([SKILL, kept].every((rel) => record(repo).components.skills.declined.includes(rel)), `${profile}: both stay listed`);
+    commitAll(repo, `update with ${profile}`);
+  }
+}
+
+// 7. Two tools that share one skills folder through a link: the removed skill does not come back through the link.
+{
+  const repo = path.join(base, "linked");
+  cp.execFileSync("git", ["init", "-q", "-b", "main", repo]);
+  fs.mkdirSync(path.join(repo, ".codex", "skills"), { recursive: true });
+  fs.mkdirSync(path.join(repo, ".claude"));
+  fs.symlinkSync("../.codex/skills", path.join(repo, ".claude", "skills"));
+  const installed = run("install-acef-skills", "--repo", repo, "--profile", "slice", "--tool", "claude", "--tool", "codex");
+  assert.equal(installed.code, 0, installed.out);
+  commitAll(repo, "host with a linked skills folder");
+  fs.rmSync(path.join(repo, path.dirname(SKILL)), { recursive: true });
+  commitAll(repo, "drop a skill");
+  const result = update(repo);
+  assert.equal(result.code, 0, result.out);
+  assert.ok(!exists(repo, SKILL), "not written back through the link");
+  commitAll(repo, "ACEF update");
+  const [other] = fs.readdirSync(path.join(repo, ".codex", "skills"));
+  fs.rmSync(path.join(repo, ".codex", "skills", other), { recursive: true });
+  const direct = run("install-acef-skills", "--repo", repo, "--profile", "slice", "--tool", "claude");
+  assert.equal(direct.code, 0, direct.out);
+  assert.ok(exists(repo, `.codex/skills/${other}/SKILL.md`), "a deletion that is not committed is no decision, also through the link");
+}
+
+// 8. The kit that is installed decides what is new, not its origin/main; a file that ACEF adds to a removed skill is
+// not installed on its own.
+{
+  const kit = path.join(base, "kit");
+  cp.execFileSync("git", ["clone", "-q", root, kit], { stdio: "ignore" });
+  fs.cpSync(path.join(root, "scripts"), path.join(kit, "scripts"), { recursive: true });
+  git(kit, "commit", "-qam", "scripts under test", "--allow-empty");
+  git(kit, "update-ref", "refs/remotes/origin/main", "HEAD");
+  const repo = path.join(base, "ahead");
+  cp.execFileSync("git", ["init", "-q", "-b", "main", repo]);
+  assert.equal(runFrom(kit, "install-acef-skills", "--repo", repo, "--profile", "slice").code, 0);
+  commitAll(repo, "host with ACEF");
+  fs.rmSync(path.join(repo, path.dirname(SKILL)), { recursive: true });
+  commitAll(repo, "drop a skill");
+
+  const log = path.join(kit, "CHANGELOG.md");
+  fs.writeFileSync(log, fs.readFileSync(log, "utf8").replace("\n## ", "\n## Unreleased — 2099-01-01 (ahead of origin)\n\n- fixture\n\n## "));
+  fs.writeFileSync(path.join(kit, "skills", "map-codebase", "EXTRA.md"), "extra\n");
+  commitAll(kit, "not pushed yet");
+  const result = runFrom(kit, "update-acef-installation", "--repo", repo);
+  assert.equal(result.code, 0, result.out);
+  assert.match(result.stdout, /ahead of origin/, "a heading that only the installed kit has is listed");
+  assert.ok(!exists(repo, path.dirname(SKILL)), "no lone file of a removed skill");
+}
+
 console.log("update-acef-installation guard tests passed");

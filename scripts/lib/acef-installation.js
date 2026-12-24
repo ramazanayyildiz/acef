@@ -310,28 +310,67 @@ function gitHasCommit(repoRoot, commit) {
  *   finish() prints the kept lines and returns { files, kept }.
  */
 /**
- * Which files of a component the host declined (owner decision 2026-12-23): listed under components.<name>.declined, or
+ * The files of a component the host declined (owner decision 2026-12-23): listed under components.<name>.declined, or
  * in the install hashes of the committed record while the committed tree no longer has them. An ignored path is missing
  * from every new checkout and an uncommitted deletion is not a decision, so neither counts; nor does a file the host
- * has again.
+ * has again. A file ACEF adds to a skill whose SKILL.md is declined belongs to that skill and is declined too.
+ *   has(rel)      decides for one file the installer is about to write, and remembers the answer;
+ *   finish()      prints the declined files and returns the list to record. A listed file this run did not look at (a
+ *                 smaller profile or tool selection) stays listed.
  */
 function hostDeclinedFiles(targetRepo, componentName) {
-  const listed = new Set(readCommittedManifest(targetRepo)?.components?.[componentName]?.declined || []);
+  const recorded = readCommittedManifest(targetRepo)?.components?.[componentName]?.declined;
+  const listed = new Set(Array.isArray(recorded) ? recorded : []);
   const git = (args) => cp.spawnSync("git", ["-C", targetRepo, ...args], { stdio: "ignore" }).status;
   const recordRel = path.relative(targetRepo, manifestPath(targetRepo)).split(path.sep).join("/");
   const committed = runGit(targetRepo, ["show", `HEAD:./${recordRel}`]);
   const installed = committed ? JSON.parse(committed).components?.[componentName]?.files || {} : {};
-  return (rel) => {
+  const seen = new Set();
+  const declined = [];
+
+  // git does not look through a linked folder (.claude/skills -> ../.codex/skills), so ask it about the real path.
+  function realRel(rel) {
+    let folder = path.dirname(path.join(targetRepo, rel));
+    const rest = [path.basename(rel)];
+    while (!fs.existsSync(folder)) {
+      rest.unshift(path.basename(folder));
+      folder = path.dirname(folder);
+    }
+    return path.relative(fs.realpathSync(targetRepo), path.join(fs.realpathSync(folder), ...rest)).split(path.sep).join("/");
+  }
+
+  function removed(rel) {
     if (fs.existsSync(path.join(targetRepo, rel))) return false;
     if (listed.has(rel)) return true;
-    return Boolean(installed[rel]) && git(["cat-file", "-e", `HEAD:./${rel}`]) !== 0 && git(["check-ignore", "-q", "--", rel]) === 1;
-  };
-}
+    if (!installed[rel]) return false;
+    const real = realRel(rel);
+    return !real.startsWith("../") && git(["cat-file", "-e", `HEAD:./${real}`]) !== 0 && git(["check-ignore", "-q", "--", real]) !== 0;
+  }
 
-function printDeclined(declined, componentName) {
-  if (!declined.length) return;
-  console.log(`${componentName}: ${declined.length} file(s) declined by the host, not installed: ${declined.join(", ")}. `
-    + `To get one back, take it off components.${componentName}.declined in docs/ai/ACEF_INSTALLATION.json`);
+  function skillRemoved(rel) {
+    for (let folder = path.posix.dirname(rel); folder !== "."; folder = path.posix.dirname(folder)) {
+      const main = `${folder}/SKILL.md`;
+      if (main !== rel && (listed.has(main) || installed[main])) return removed(main);
+    }
+    return false;
+  }
+
+  function has(rel) {
+    seen.add(rel);
+    const answer = !fs.existsSync(path.join(targetRepo, rel)) && (removed(rel) || skillRemoved(rel));
+    if (answer) declined.push(rel);
+    return answer;
+  }
+
+  function finish() {
+    if (declined.length) {
+      console.log(`${componentName}: ${declined.length} file(s) declined by the host, not installed: ${declined.join(", ")}. `
+        + `To get one back, take it off components.${componentName}.declined in docs/ai/ACEF_INSTALLATION.json`);
+    }
+    return [...declined, ...[...listed].filter((rel) => !seen.has(rel) && removed(rel))].sort();
+  }
+
+  return { has, finish };
 }
 
 function createOwnedFileWriter(targetRepo, sourceRoot, componentName, { hostMayDecline = false } = {}) {
@@ -349,8 +388,7 @@ function createOwnedFileWriter(targetRepo, sourceRoot, componentName, { hostMayD
   };
   const files = {};
   const kept = [];
-  const declined = [];
-  const isDeclined = hostMayDecline ? hostDeclinedFiles(targetRepo, componentName) : () => false;
+  const hostDeclined = hostMayDecline ? hostDeclinedFiles(targetRepo, componentName) : null;
 
   // The hash the host copy must equal to count as unmodified, or a reason why there is none.
   function baseline(relTarget, opts) {
@@ -370,10 +408,7 @@ function createOwnedFileWriter(targetRepo, sourceRoot, componentName, { hostMayD
     const buffer = Buffer.isBuffer(content) ? content : Buffer.from(content);
     const next = sha256(buffer);
     const target = path.join(targetRepo, rel);
-    if (isDeclined(rel)) {
-      declined.push(rel);
-      return "declined";
-    }
+    if (hostDeclined?.has(rel)) return "declined";
     if (fs.existsSync(target)) {
       const current = sha256(fs.readFileSync(target));
       if (current === next) {
@@ -430,9 +465,9 @@ function createOwnedFileWriter(targetRepo, sourceRoot, componentName, { hostMayD
         : `kept host copy ${item.path} (${item.reason}; compare with ACEF by hand)`);
     }
     if (kept.length) console.log(`${label}: kept ${kept.length} host file(s); the ACEF version was not written for them`);
-    printDeclined(declined, componentName);
+    const declined = hostDeclined ? hostDeclined.finish() : [];
     const sorted = Object.fromEntries(Object.entries(files).sort(([a], [b]) => a.localeCompare(b)));
-    return { files: sorted, kept, declined: declined.sort() };
+    return { files: sorted, kept, declined };
   }
 
   return { targetRepo, write, removeOwned, removeStale, finish };
@@ -553,7 +588,6 @@ module.exports = {
   createOwnedFileWriter,
   hostDeclinedFiles,
   persistProfileChoice,
-  printDeclined,
   installedSourceBaseline,
   mergeHostConfig,
   mergeHostJson,

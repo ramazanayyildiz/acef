@@ -82,7 +82,7 @@
     {
       "layer": "tests",
       "ref": "scripts/test-acef-update-guards",
-      "note": "2026-12-23: changed, untracked and detached checkouts are refused and stay byte-identical; --all-worktrees skips and names them; removed skill and template files are recorded as declined and stay out over two updates, also with --profile, and come back when taken off the list; ignored paths, uncommitted deletions and runtime files are restored; unread CHANGELOG headings are printed before the stamp moves."
+      "note": "2026-12-23: changed, untracked and detached checkouts are refused and stay byte-identical; --all-worktrees skips and names them; removed skill and template files are recorded as declined and stay out over two updates, also with --profile, and come back when taken off the list; the list survives a smaller profile, a linked skills folder and a new file in a removed skill; ignored paths, uncommitted deletions and runtime files are restored; unread CHANGELOG headings are printed before the stamp moves."
     }
   ],
   "createdAt": "2026-06-25"
