@@ -1,6 +1,6 @@
 # ACEF Changelog
 
-## Unreleased — 2026-12-23 (fake-green scanner)
+## v3.0.0-beta.16 — 2026-12-23 (fake-green scanner)
 
 - **`scripts/slice/test-authenticity.py` reads every changed test file and stops warning about expected failures** (owner decision 5, Ram, 2026-12-23; ACEF-D-2026-12-23-04). It still only warns.
   - `silent-catch` no longer reports "catch, return; otherwise fail": the first thing that runs after the catch is an unconditional `fail(...)` or `throw new ...`, so the test is red when nothing was thrown. A catch stays reported when anything else could end the test green: nothing fails after it, or only behind a condition or in another function; an outer `catch` or `finally` swallows the failure; the `try` itself returns; a `return` in a loop leaves the other rounds unchecked; the catch can take the test's own assertion for the expected exception; or a catch-all (`Throwable`, `Exception`, `Error`, any JavaScript catch) checks nothing. Not seen: a promise `.catch(...)` around the test, a brace inside a regular expression, a TypeScript object type as return type, an outer `catch` that throws again only under a condition, and an assertion in the `try` with another name than `assert*`, `expect*` or `fail`. Still reported though harmless: a `return` in a closure inside the `try`.
@@ -8,7 +8,7 @@
   - Measured on 430 unusualspace-crm merges since 2026-11-16 (1,892 changed test files): 17 warnings before, 3 after. A second reader who had not seen the first verdict found 1 of the 17 real; that one is still reported, with two false ones (a `return` inside a loop, and one `self-assert`). None of the skipped-file cases occurred in that range, so only the new tests cover them.
   - 15 January 2027 is the day to read the measurement and decide per rule: block, keep warning or drop (`method/control-dosing.json`, `method/SLICE_LANE.md`). Nothing changes by itself on that date.
 
-## Unreleased — 2026-12-23 (updater)
+## v3.0.0-beta.16 — 2026-12-23 (updater)
 
 - **`update-acef-installation` protects the host's checkout and its choices** (owner decision 6, Ram, 2026-12-23; ACEF-D-2026-12-23-05).
   - It refuses a checkout with uncommitted or untracked changes, or with a detached HEAD, before anything is written. With `--all-worktrees` such a checkout is skipped and named (`SKIPPED_WORKTREE`), the others are updated, and the command fails when none is left. A linked worktree whose folder was deleted is skipped too instead of being created again. A repository without any commit is still allowed. Why: an update left 50 uncommitted files in each of two detached CursorPanel gate checkouts and stopped a landing (cursorpanel-119, 120).
@@ -16,7 +16,7 @@
   - It prints the CHANGELOG headings the host has not read (`acef-version-check --to HEAD`, new option) up to the ACEF commit being installed, before it moves the version stamp. Why: updating first hid them (unusualspace-crm-831).
   - Hosts: commit or stash before an update, and run it on a branch. `scripts/test-acef-update-guards` covers the three rules.
 
-## Unreleased — 2026-12-23 (slice templates)
+## v3.0.0-beta.16 — 2026-12-23 (slice templates)
 
 - **Test an unverified claim before building on it** (owner decision 2, Ram, 2026-12-23; ACEF-D-2026-12-23-02). Why: four log entries, 220 minutes, for work built on a wrong claim about code or a provider (unusualspace-crm-325, pilanerv2-158, pilanerv2-178, unusualspace-crm-19). The existing "unverifiable claims" part of the dev report is filled in only after the work.
   - `templates/slice/slice.md` and `templates/slice/review-r2.md`: a step that rests on an unverified code or provider claim tests that claim first.
@@ -24,7 +24,7 @@
   - `method/SLICE_LANE.md` step 5: a fix after a REVISE that rests on such a claim tests it first too.
   - Native work has no slice file or checklist, so neither line applies to it. `scripts/slice/selfcheck.sh` checks that these lines stay.
 
-## Unreleased — 2026-12-23 (models)
+## v3.0.0-beta.16 — 2026-12-23 (models)
 
 - **GPT-6.2 Sol is the default OpenAI model, and exact model ids live in one place** (owner decisions 3 and 4B, Ram, 2026-12-23; ACEF-D-2026-12-23-03). Why: main still named 6.1 in the policy, the guide, `AGENTS.md` and an example, so a model change meant editing each of them. Replaces PR #37, which conflicted with main and was about 750 lines.
   - `method/model-routing-policy-v1.json`: new `providers.<id>.families` map (`sol`, `sol-previous`, `astra`, `terra`, `sonnet`); every OpenAI class moves to `gpt-6.2-sol`; `policyId` → `role-models-2026-12-23`. Astra, Terra and Sonnet keep their ids. The schema and `validateModelRoutingPolicy` accept and check the map; it does not resolve a role.
@@ -35,7 +35,7 @@
   - Tests that stand for "the shipped default" (seven files) now name 6.2.
   - Not taken over from PR #37: the `acef-model` command, the newer-model notice in `acef-version-check` and the separate id scan script.
 
-## Unreleased — A stage tour that is incomplete or old stops the promotion (2026-12-24)
+## v3.0.0-beta.16 — A stage tour that is incomplete or old stops the promotion (2026-12-24)
 
 Why: the stage tour (`method/SLICE_LANE.md` step 3c) was only a written rule. The CRM's Tour 17 (16 December 2026) left
 110 of 581 cases open: four testers shared one database and were told not to change shared data. The open rows stood in
@@ -71,7 +71,7 @@ gets a throwaway database.
 - **Not changed:** an open P1 or P2 finding is a verdict here; the coordinator still rules on it. Taking a gate's test
   scope from the route check is not part of this change.
 
-## Unreleased — 2026-12-21
+## v3.0.0-beta.16 — 2026-12-21
 
 - Fixed 4 conformance false-green bugs in `scripts/acef-process-validator` and `claude-plugins/acef-bmad-guard/hooks/acef-bmad-hard-wall.mjs`:
   - `hasHumanRiskAcceptance`: replaced loose keyword substring matching with fence-aware line parsing that rejects `DENIED`/negated/pending/placeholder values and evaluates the last matching line.
@@ -99,7 +99,7 @@ gets a throwaway database.
   - **R-5 retired.** Why: the 2026-12-02 review kept it for one measured week, and no benefit was recorded. `codex-review.sh` and `review-r2.py brief` no longer refuse a brief without a filled `Yol:` line, and the both-ways route check (checklist A8 and its lines in the review templates and `method/SLICE_LANE.md`) is gone. The class field that R-5 had replaced in `review-brief.md` is back. Choosing a route at intake (`route.py`, intake card, slice template) is unchanged, and `review-r2.py brief` still copies the route line when the slice has one.
   - Tests: `scripts/test-acef-model-routing`, `test-acef-active-run-continuity`, `test-acef-capsule-supervisor`, `test-acef-process-validator`, `test-acef-quick-fix-single-review`, `test-acef-dispatch-recovery`, `test-acef-host-file-preservation`, `scripts/slice/tests/test-review-r2.sh`, `test-codex-review.sh`.
 
-## Unreleased — 2026-11-28
+## v3.0.0-beta.16 — 2026-11-28
 
 Ram selected retrospective item 4 after one merge appeared in three daily project views, two Delta digest names collided on macOS, and 19 finished digests awaited a report. The daily extractor now indexes observed deliveries by source repository and PR or merge commit, allocates distinct digest filenames, and reuses a complete matching dated extraction on a report retry.
 
@@ -115,7 +115,7 @@ proven, or installed.
 Update this file in the same PR whenever ACEF itself gains or changes a flow, gate, validator, hook, skill, installer behavior, workflow,
 or evidence contract. Do not use it to claim implementation status; link to the capability record for that.
 
-## Unreleased — `route.py` reads the host declaration by default; Laravel testing note (2026-12-02)
+## v3.0.0-beta.16 — `route.py` reads the host declaration by default; Laravel testing note (2026-12-02)
 
 Why: the 2026-12-02 retro review found two problems.
 - **Route check (fable2 row 5; CRM C485, C523, C577, C677):** 30 of 39 CRM gate scripts call `route.py check
@@ -168,7 +168,7 @@ amended the `card` behaviour the same day.
   It gives two PHP examples and cites unusualspace-crm-630, -635, -586 and b2press-666. No gate, detector, rule file or
   alert.
 
-## Unreleased — CI: later steps run after a red step; `route.py` refuses a missing `--config` (2026-12-02)
+## v3.0.0-beta.16 — CI: later steps run after a red step; `route.py` refuses a missing `--config` (2026-12-02)
 
 Why: review follow-ups to PRs #40 and #41 (P3 items). On runs 46775915968 and 46762809668 a failed Node step left the
 Installer and closeout steps `skipped`; `--config` naming a missing file loaded `{}` so no risk path loaded and `check`
@@ -181,7 +181,7 @@ passed silently. Ram, via watch-1r, 2026-12-02 ("aç ve merge test edilince").
 - `route.py`: an explicit `--config` that is not a file exits 2 with one line in `check` and `card`, before any verdict,
   route line or log write. `test-acef-slice-route` covers both commands and an existing `--config`.
 
-## Unreleased — CI runs every test and has the history it needs (2026-12-02)
+## v3.0.0-beta.16 — CI runs every test and has the history it needs (2026-12-02)
 
 Why: `validate` has been red on main since at least 53a8342 (central log acef-14). The checkout was shallow, so
 `scripts/test-acef-active-run-continuity` could not `git show 7963a28:scripts/lib/acef-model-routing.js` (the routing
@@ -198,7 +198,7 @@ the three bash tests (`test-acef-detect-all`, `-note`, `-retro-weekly`) were fed
   `static-check` runs of `node --check <repo file>`. The reuse half of the test now uses such a check; the
   isolation assertions are unchanged.
 
-## Unreleased — Weekly retro job; each coordinator fills its own rows (2026-12-02)
+## v3.0.0-beta.16 — Weekly retro job; each coordinator fills its own rows (2026-12-02)
 
 Why: no weekly retro was run from 2026-11-21 to 2026-12-02 (central log acef-10). Every coordinator saw `RETRO DUE`
 at session start and read the cross-project `acef-retro --all` as someone else's job (CRM 15 and 29 Nov, olmadikjira

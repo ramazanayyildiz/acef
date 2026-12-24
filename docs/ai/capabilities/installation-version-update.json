@@ -15,7 +15,7 @@
       "README.md#Install & use",
       "CHANGELOG.md#Unreleased — Host fork gates ported upstream; updates keep host-modified files (2026-10-27)",
       "CHANGELOG.md#Unreleased — Updates never reinstall a BMAD guard the host removed (2026-10-27)",
-      "CHANGELOG.md#Unreleased — 2026-12-23 (updater)"
+      "CHANGELOG.md#v3.0.0-beta.16 — 2026-12-23 (updater)"
     ],
     "cli": [
       "scripts/acef-status",
