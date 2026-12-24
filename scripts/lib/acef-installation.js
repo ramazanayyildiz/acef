@@ -309,7 +309,79 @@ function gitHasCommit(repoRoot, commit) {
  *   removeStale(prefix, keepRelPaths): deletes recorded files under prefix that ACEF no longer ships, when unmodified.
  *   finish() prints the kept lines and returns { files, kept }.
  */
-function createOwnedFileWriter(targetRepo, sourceRoot, componentName) {
+/**
+ * The files of a component the host declined (owner decision 2026-12-23): listed under components.<name>.declined, or
+ * in the install hashes of the committed record while the committed tree no longer has them. An ignored path is missing
+ * from every new checkout and an uncommitted deletion is not a decision, so neither counts; nor does a file the host
+ * has again. A file ACEF adds to a skill whose SKILL.md is declined belongs to that skill and is declined too.
+ *   has(rel)      decides for one file the installer is about to write, and remembers the answer;
+ *   finish()      prints the declined files and returns the list to record. A removed file this run did not look at (a
+ *                 smaller profile or tool selection) is on it too.
+ */
+function hostDeclinedFiles(targetRepo, componentName) {
+  const recorded = readCommittedManifest(targetRepo)?.components?.[componentName]?.declined;
+  const listed = new Set(Array.isArray(recorded) ? recorded : []);
+  const git = (args) => cp.spawnSync("git", ["-C", targetRepo, ...args], { stdio: "ignore" }).status;
+  const recordRel = path.relative(targetRepo, manifestPath(targetRepo)).split(path.sep).join("/");
+  const committed = runGit(targetRepo, ["show", `HEAD:./${recordRel}`]);
+  const installed = committed ? JSON.parse(committed).components?.[componentName]?.files || {} : {};
+  const seen = new Set();
+  const declined = [];
+  const withSkill = []; // not recorded: they follow the skill's SKILL.md
+
+  // git does not look through a linked folder (.claude/skills -> ../.codex/skills), so ask it about the real path.
+  function realRel(rel) {
+    let folder = path.dirname(path.join(targetRepo, rel));
+    const rest = [path.basename(rel)];
+    while (!fs.existsSync(folder)) {
+      rest.unshift(path.basename(folder));
+      folder = path.dirname(folder);
+    }
+    return path.relative(fs.realpathSync(targetRepo), path.join(fs.realpathSync(folder), ...rest)).split(path.sep).join("/");
+  }
+
+  function removed(rel) {
+    if (fs.existsSync(path.join(targetRepo, rel))) return false;
+    if (listed.has(rel)) return true;
+    if (!installed[rel]) return false;
+    const real = realRel(rel);
+    // check-ignore says 1 for "not ignored". 128 is an error (a link without a target, a submodule that is not checked
+    // out), and an error is no decision of the host.
+    return !real.startsWith("../") && git(["cat-file", "-e", `HEAD:./${real}`]) !== 0 && git(["check-ignore", "-q", "--", real]) === 1;
+  }
+
+  function skillRemoved(rel) {
+    for (let folder = path.posix.dirname(rel); folder !== "."; folder = path.posix.dirname(folder)) {
+      const main = `${folder}/SKILL.md`;
+      if (main !== rel && (listed.has(main) || installed[main])) return removed(main);
+    }
+    return false;
+  }
+
+  function has(rel) {
+    seen.add(rel);
+    if (fs.existsSync(path.join(targetRepo, rel))) return false;
+    if (removed(rel)) declined.push(rel);
+    else if (skillRemoved(rel)) withSkill.push(rel);
+    else return false;
+    return true;
+  }
+
+  function finish() {
+    const unseen = [...new Set([...listed, ...Object.keys(installed)])].filter((rel) => !seen.has(rel) && removed(rel));
+    declined.push(...unseen.filter((rel) => !listed.has(rel))); // new on the list, so name them too
+    if (declined.length) {
+      console.log(`${componentName}: ${declined.length} file(s) declined by the host, not installed: ${declined.join(", ")}. `
+        + `To get one back, take it off components.${componentName}.declined in docs/ai/ACEF_INSTALLATION.json`);
+    }
+    if (withSkill.length) console.log(`${componentName}: not installed, because the host removed the skill: ${withSkill.join(", ")}`);
+    return [...new Set([...declined, ...unseen])].sort();
+  }
+
+  return { has, finish };
+}
+
+function createOwnedFileWriter(targetRepo, sourceRoot, componentName, { hostMayDecline = false } = {}) {
   const manifest = readInstallationManifest(targetRepo) || {};
   const previous = manifest.components?.[componentName] || {};
   const recordedHashes = previous.files && typeof previous.files === "object" ? previous.files : null;
@@ -324,6 +396,7 @@ function createOwnedFileWriter(targetRepo, sourceRoot, componentName) {
   };
   const files = {};
   const kept = [];
+  const hostDeclined = hostMayDecline ? hostDeclinedFiles(targetRepo, componentName) : null;
 
   // The hash the host copy must equal to count as unmodified, or a reason why there is none.
   function baseline(relTarget, opts) {
@@ -343,6 +416,7 @@ function createOwnedFileWriter(targetRepo, sourceRoot, componentName) {
     const buffer = Buffer.isBuffer(content) ? content : Buffer.from(content);
     const next = sha256(buffer);
     const target = path.join(targetRepo, rel);
+    if (hostDeclined?.has(rel)) return "declined";
     if (fs.existsSync(target)) {
       const current = sha256(fs.readFileSync(target));
       if (current === next) {
@@ -399,8 +473,9 @@ function createOwnedFileWriter(targetRepo, sourceRoot, componentName) {
         : `kept host copy ${item.path} (${item.reason}; compare with ACEF by hand)`);
     }
     if (kept.length) console.log(`${label}: kept ${kept.length} host file(s); the ACEF version was not written for them`);
+    const declined = hostDeclined ? hostDeclined.finish() : [];
     const sorted = Object.fromEntries(Object.entries(files).sort(([a], [b]) => a.localeCompare(b)));
-    return { files: sorted, kept };
+    return { files: sorted, kept, declined };
   }
 
   return { targetRepo, write, removeOwned, removeStale, finish };
@@ -519,6 +594,7 @@ module.exports = {
   BMAD_GUARD_FILES,
   chooseUpdateProfile,
   createOwnedFileWriter,
+  hostDeclinedFiles,
   persistProfileChoice,
   installedSourceBaseline,
   mergeHostConfig,
