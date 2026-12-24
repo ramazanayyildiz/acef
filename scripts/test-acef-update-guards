@@ -210,6 +210,7 @@ const SKILL = ".codex/skills/map-codebase/SKILL.md";
     const result = update(repo, "--profile", profile);
     assert.equal(result.code, 0, result.out);
     assert.ok(!exists(repo, late), `${profile}: removed before a smaller update stays removed`);
+    assert.ok(result.stdout.includes(late), `${profile}: and it is named`);
     commitAll(repo, `update with ${profile} again`);
   }
 }

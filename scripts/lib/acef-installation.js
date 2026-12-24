@@ -368,13 +368,14 @@ function hostDeclinedFiles(targetRepo, componentName) {
   }
 
   function finish() {
+    const unseen = [...new Set([...listed, ...Object.keys(installed)])].filter((rel) => !seen.has(rel) && removed(rel));
+    declined.push(...unseen.filter((rel) => !listed.has(rel))); // new on the list, so name them too
     if (declined.length) {
       console.log(`${componentName}: ${declined.length} file(s) declined by the host, not installed: ${declined.join(", ")}. `
         + `To get one back, take it off components.${componentName}.declined in docs/ai/ACEF_INSTALLATION.json`);
     }
     if (withSkill.length) console.log(`${componentName}: not installed, because the host removed the skill: ${withSkill.join(", ")}`);
-    const unseen = new Set([...listed, ...Object.keys(installed)].filter((rel) => !seen.has(rel)));
-    return [...declined, ...[...unseen].filter(removed)].sort();
+    return [...new Set([...declined, ...unseen])].sort();
   }
 
   return { has, finish };
