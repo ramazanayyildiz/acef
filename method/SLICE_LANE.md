@@ -279,7 +279,8 @@ backlog -> slice file -> own worktree + port + DB    ->  simplify pass (2b)     
    Verdict: PASS | REVISE — every verdict line outside fenced code reads exactly one of them, and they agree;
    `scripts/slice/codex-review.sh` reads anything else ("NOT PASS", the unfilled "PASS | REVISE", disagreeing lines)
    as a tool error, never a pass.
-5. **REVISE** → fix inside the same allowed list → **targeted re-review in the same reviewer session**
+5. **REVISE** → fix inside the same allowed list (a fix that rests on an unverified code or provider claim tests that
+   claim first, as the slice file says) → **targeted re-review in the same reviewer session**
    (`templates/slice/review-r2.md`): only the previous findings plus the fix diff. The reviewer who raised the findings
    checks them with its context intact; it is still never the developer's session. Only when that session is gone
    (context limit, crash) does a new reviewer session read the previous report plus the fix diff, and the r2 header
