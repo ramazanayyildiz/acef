@@ -401,8 +401,12 @@ const assert = require("node:assert/strict");
   // The steps of the Empty review section, unwrapped. The validator checks saved records against the run's current
   // override (scripts/test-acef-quick-fix-single-review), so the guide must not tell a run to clear it.
   const emptyReview = guide.split("## Empty review\n")[1].split("\n## ")[0].replace(/\s+/g, " ");
-  for (const step of ["Repeat the same review once", "leave both set until the run closes", "Do not repeat a second time",
-    "reasoning_output_tokens", "is not an empty review"]) {
+  for (const step of ["Repeat the same review once", "Do not repeat a second time", "total_token_usage.reasoning_output_tokens",
+    "is not an empty review", "`exit=0` in the `CODEX-REVIEW` line",
+    // The exemption covers every later review of that role in the run, so it is only for a run with one story to review.
+    "only in a run that reviews one story and has no saved sol record of that role", "until the run closes",
+    "a re-review of that story runs on `sol-previous` too", "Repeat the review once on sol instead",
+    "do not add a second reviewer actor"]) {
     assert.ok(emptyReview.includes(step), `Empty review must say: ${step}`);
   }
   assert.ok(!/[Cc]lear both/.test(emptyReview), "clearing the override fails the repeat's saved record");

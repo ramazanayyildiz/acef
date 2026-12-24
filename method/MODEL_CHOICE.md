@@ -95,7 +95,7 @@ Pick the class from the work, not from the size of the diff.
   the `method/` copy in its ACEF checkout. Opus is the alias `opus` (always the newest Opus); Haiku is the current Haiku
   id of the host's Claude Code. When a family moves, change `families`, the class models that use it, and `modelRank` in
   `method/model-review-floors-v1.json`.
-- Codex default: the sol family, 6.2 since 2026-12-23 (owner decision, Ram). A host's own `review.codex_model` or
+- Codex default: the sol family (owner decision 2026-12-23, Ram). A host's own `review.codex_model` or
   `REVIEW_MODEL` still wins in the Slice lane.
 
 ## Empty review
@@ -103,11 +103,11 @@ Pick the class from the work, not from the size of the diff.
 Owner decision 2026-12-23 (Ram). Why: on 2026-12-20 about 14 of 20 B2Press reviews on GPT-6.2 Sol came back empty within
 two hours; the cause is unknown and nobody has compared the two versions.
 
-**Empty** means that Codex ended normally (exit code 0) without reviewing anything. Two forms:
-- no report: `scripts/slice/codex-review.sh` prints `no output from the model this run`;
+**Empty** means that Codex ended normally (`exit=0` in the `CODEX-REVIEW` line) without reviewing anything. Two forms:
+- no report: `scripts/slice/codex-review.sh` prints `no output from the model this run` and itself exits 3;
 - a report without work, the form seen on 2026-12-20: 0 reasoning tokens and no command run, over in seconds (about 15),
   every criterion left unverified. Its verdict line does not count, whatever it says. The run's session file under
-  `~/.codex/sessions/` has the count (`reasoning_output_tokens` in the last `token_count` event).
+  `~/.codex/sessions/` has the count (`total_token_usage.reasoning_output_tokens` in the last `token_count` event).
 
 A timeout, a usage limit, a login error or a stop by the provider's security filter is not an empty review; handle its
 own cause.
@@ -115,20 +115,21 @@ own cause.
 When a review on sol comes back empty (a host that itself runs on `sol-previous` skips this):
 1. Repeat the same review once, with the same brief, commit and effort, on `sol-previous`.
    - Slice lane: run the review again with `REVIEW_MODEL=<sol-previous id>`; the host's `slice-method.json` stays as it is.
-   - Admitted roles: `sol-previous` is below the policy's model, so the run needs the recorded exemption. This owner
-     decision is the approval for that one repeat: add `--routing-role-model <role>=<sol-previous id>` and
+   - Admitted roles, only in a run that reviews one story and has no saved sol record of that role: `sol-previous` is
+     below the policy's model, so the run needs the recorded exemption, and this owner decision is the approval for it.
+     Add `--routing-role-model <role>=<sol-previous id>` and
      `--routing-role-model-exemption "<role>: empty sol review, one repeat (owner decision 2026-12-23)"` to the run's
      `acef-state active-run` command. Do not record the empty review as an actor; record the repeat with the
-     `sol-previous` id, and leave both set until the run closes: the validator checks saved records against the run's
-     current override, so clearing it fails the repeat's record.
-   - Admitted roles in a run that already has a saved sol record for that role (a second story, an actor registered
-     before it started): the override would fail that record, and records are immutable. Repeat the review once on sol
-     instead and say so in the log.
+     `sol-previous` id. Both options stay until the run closes, because the validator checks saved records against the
+     run's current override; so a re-review of that story runs on `sol-previous` too.
+   - Admitted roles in any other run: the override would fail the saved sol record, or put the later stories on
+     `sol-previous` as well. Repeat the review once on sol instead and say so in the log. If the role already has a
+     recorded actor, keep that one; do not add a second reviewer actor.
 2. Log the outcome, also when it cost little or the repeat is empty too:
    `acef-note add <project> --tags method,rounds --what "empty review: <sol id> empty, <sol-previous id> <report|empty>, <task>" --fix "<what happened next>" --cost <minutes>`.
 3. Do not repeat a second time. If both are empty, look at Codex itself before starting another review.
 
-The next review starts on sol again.
+The next review starts on sol again; after an exemption, the next run does.
 
 ## Effort
 
