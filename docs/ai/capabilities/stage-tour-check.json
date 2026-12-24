@@ -41,6 +41,8 @@
     "Wired, not enforced by ACEF: tour.py stage stops a promotion only where the host's promotion or release step calls it. ACEF owns no merge; no hook or validator runs it.",
     "The case list and the date are the host's claims. The check cannot see a case that is missing from the list, a date that is not the oldest verdict's, or a verdict that did not come from a real browser.",
     "A backlog id is checked for its form only (it contains a digit); a host's backlog can live in another repository.",
+    "The reason after EXTERNAL or CASE-WRONG is free text: a placeholder and four known excuses are refused, any other text closes the row. The counts line shows how many rows were closed that way.",
+    "The files arrive by the normal update only in hosts with a sliceKit record; other hosts copy tour.py by hand.",
     "An open FAIL P1 or P2 is a verdict and passes this check; the coordinator rules on findings (step 3c).",
     "The candidate the tour walked is not compared with the commit that is promoted.",
     "One throwaway database per tester is a rule in step 3c and the tour template; nothing checks it.",

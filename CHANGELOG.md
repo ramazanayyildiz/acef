@@ -22,8 +22,9 @@ gets a throwaway database.
     unreadable or in the future, an excuse in place of a verdict, and counts that do not match the list and the rows.
 - **Rules:** step 3c and `templates/slice/user-goal-tour.md` ("Aşama turu") name the verdicts, the one throwaway database
   per tester and the two report lines. The database rule is text; the check does not read it.
-- **Hosts that update:** `tour.py` and the template arrive with the normal kit update. Slice gates do not change, also
-  without a case list. `tour.py stage` answers FAIL until the host adds `stage_tour_cases`, and it stops a promotion
+- **Hosts that update:** `tour.py` and the template arrive with the normal update in hosts that installed the slice kit;
+  a host with a hand copy re-copies `tour.py` (`acef-version-check` reports the difference for hosts with an own
+  `slice-gate.sh`). Slice gates do not change, also without a case list. `tour.py stage` answers FAIL until the host adds `stage_tour_cases`, and it stops a promotion
   only where the host's promotion step calls it (`docs/slice-lane/adoption.md`, "Stage tour before a promotion").
 - **Tests:** `scripts/slice/tests/test-stage-tour.sh` (red first; each FAIL rule removed once turns a case red),
   `test-schema-types.sh`, `scripts/test-acef-install-profiles` (an older installed `tour.py` is replaced by the update).
