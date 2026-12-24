@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""tour.py — the slice tour record check (owner decision 2026-11-05; method/SLICE_LANE.md step 3b).
+"""tour.py — the slice tour record check ("check", owner decision 2026-11-05; method/SLICE_LANE.md step 3b) and the stage
+tour check before a promotion ("stage", owner decision 2026-12-23; step 3c).
 
   tour.py check <slice.md | closing-note.md> [--review <report.md>]... [--repo <dir>] [--config slice-method.json]
       Run before acceptance (the slice's "Tour:" line says "required — …" and the current review names the report)
@@ -26,10 +27,33 @@
       nor "düzeltildi|fixed <sha>".
       Exit 0 PASS, 1 FAIL (one "FAIL: <reason>" line each), 2 usage, config or unreadable file.
 
-Limits: this checks the record's structure and bindings. It cannot prove that the exploration was genuine, that the
+  tour.py stage <stage tour report.md> [--repo <dir>] [--config slice-method.json]
+      Run before the integration branch goes to main and before a release, never as part of a slice gate. Exit codes as
+      above; a FAIL stops the promotion. The case list is a file of its own, slice-method.json "stage_tour_cases" (path
+      from the repo root, default --repo: the git tree of the current directory). It holds tables whose first column is
+      "ID", one row per case, and no other line with a "|". In the report every table with the columns "ID" (first) and
+      "Verdict" holds the verdicts; other tables do not count. A table is a header, a separator line with as many cells
+      and the rows directly under it, each starting with "|"; any other line ends it. Fenced code, HTML comments and
+      lines indented by four or more spaces do not count. FAIL when:
+        - no case list is configured (also without slice-method.json), its file is missing or lists no case, a line with
+          a "|" is in no ID table (an indented one too), a row has no id, or an id is there twice; the report is missing
+          or is the case list itself;
+        - there is not exactly one "Tour date: YYYY-MM-DD" line (the day of the OLDEST verdict in the report), it is not
+          a real day, it lies in the future, or it is more than 7 days ago (STAGE_MAX_AGE_DAYS; no option changes it);
+        - a listed case has no row or one outside a verdict table, a case has two rows, or a row's id is not listed;
+        - a verdict is neither PASS nor FAIL P1..P4, alone in its cell, and names no "backlog <id>". That holds for
+          CASE-WRONG and EXTERNAL too: both leave work for a person. The text next to the id is not judged. An id is
+          letters, digits, "-", "_", "#" or "." with at least one digit, also as a Markdown link.
+      It prints the number of listed cases and of rows per verdict.
+
+Limits: "stage" reads the record. A FAIL P1 is a verdict: whether an open finding stops the promotion stays the
+coordinator's ruling (step 3c). It cannot prove that the date is true, that the case list is complete, that a verdict
+came from a real browser, that a backlog id exists, or that each tester had an own database.
+"check": this checks the record's structure and bindings. It cannot prove that the exploration was genuine, that the
 persona was the affected one, or that the reviewer's applicability judgement was right; the reviewer owns those.
 A host that renders markdown files as UI narrows routing.docs_paths, or a .md change auto-passes the tree check.
 """
+import datetime
 import json
 import os
 import re
@@ -54,6 +78,16 @@ RESOLUTION = re.compile(r"^(?:(açık|open)\b|(düzeltildi|fixed)\b|backlog\s+\S
 RESOLVED = re.compile(r"^(düzeltildi|fixed)\b.*\b[0-9a-f]{7,40}\b", re.I)
 PLACEHOLDER = re.compile(r"<[^>]*>")
 CARRY = re.compile(r"(?i)^carried forward\b")
+STAGE_MAX_AGE_DAYS = 7
+STAGE_VERDICTS = ("PASS", "FAIL", "CASE-WRONG", "EXTERNAL", "backlog")
+STAGE_VERDICT = re.compile(r"(PASS)|(FAIL) P[1-4]|(?:(FAIL|CASE-WRONG|EXTERNAL)\b)?.*"
+                           r"\bbacklog[ \t]+\[?(?=[\w#.-]*\d)[\w#.-]+(?=[\s\]),;:]|$).*", re.I)
+TOUR_DATE = re.compile(r"^ {0,3}(?:[-*]\s+)?Tour date:\s*(.*?)\s*$")
+# Comments and fences (rules of outside_fences) in one pass, whichever opens first; never closed: hides the rest
+HIDDEN = re.compile(r"<!--.*?-->|^ {0,3}<!--(?!.*-->).*\Z"
+                    r"|^ {0,3}(?P<fence>(?P<c>[`~])(?P=c){2,})(?!(?<=`)[^\n]*`)[^\n]*$"
+                    r"(?:.*?^ {0,3}(?P=fence)(?P=c)*[ \t]*$\n?|.*\Z)", re.S | re.M)
+TABLE_RULE = re.compile(r"^ {0,3}\|\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$")
 
 
 def die(msg, code=2):
@@ -310,27 +344,154 @@ def check(args):
     return finish(target, fails, notes, report)
 
 
-def finish(target, fails, notes, report):
+def finish(target, fails, notes, report, label="TOUR-CHECK"):
     for n in notes:
         print(f"note: {n}")
     for f in fails:
         print(f"FAIL: {f}")
-    print(f"TOUR-CHECK {'FAIL' if fails else 'PASS'} report={report} {target}")
+    print(f"{label} {'FAIL' if fails else 'PASS'} report={report} {target}")
     return 1 if fails else 0
+
+
+def shown(text):
+    """The lines outside fenced code and HTML comments, without a byte order mark."""
+    return HIDDEN.sub("", text.lstrip("\ufeff")).split("\n")
+
+
+def row_cells(line):
+    row = re.sub(r"^\||(?<!\\)\|$", "", line.strip())
+    return [re.sub(r"[*`]", "", c).strip() for c in re.split(r"(?<!\\)\|", row)]
+
+
+def table_lines(lines):
+    """(header, cells, line) of every line with a "|": header is None in no table, cells is None for a header, a
+    separator or indented code. A table line starts with "|"; every other line ends the table."""
+    head = None
+    for line, following in zip(lines, lines[1:] + [""]):
+        cells = row_cells(line)
+        if re.match(r" {4}| {0,3}\t", line):  # indented code
+            head = cells = None
+        elif not re.match(r" {0,3}\|", line):
+            head = None
+        elif head is None and TABLE_RULE.match(following) and len(row_cells(following)) == len(cells):
+            head, cells = [c.lower() for c in cells], None
+        elif TABLE_RULE.match(line):
+            cells = None
+        if "|" in line:
+            yield head, cells, line.strip()
+
+
+def twice(ids):
+    return [i for i in dict.fromkeys(ids) if ids.count(i) > 1]
+
+
+def stage_cases(repo, config, report, fails):
+    """The ids of the configured case list; an empty list (with its FAIL) when there is nothing to compare with."""
+    if config or os.path.isfile(os.path.join(repo, "slice-method.json")):
+        try:
+            method = json.loads(read(config or os.path.join(repo, "slice-method.json")))
+        except json.JSONDecodeError as exc:
+            die(f"invalid JSON in {config or 'slice-method.json'}: {exc}")
+        if not isinstance(method, dict):
+            die(f"{config or 'slice-method.json'} must be a JSON object")
+    else:
+        method = {}
+    listing = method.get("stage_tour_cases")
+    if not isinstance(listing, str) or blank(listing):
+        fails.append("no stage tour case list configured (slice-method.json stage_tour_cases: <path>)")
+        return []
+    path = os.path.join(repo, listing)
+    if not os.path.isfile(path):
+        fails.append(f"case list missing: {listing}")
+        return []
+    if os.path.exists(report) and os.path.samefile(path, report):
+        fails.append("the case list is the report itself; keep the listed cases in a file of their own")
+        return []
+    table = [(head and head[0] == "id", cells, line) for head, cells, line in table_lines(shown(read(path)))]
+    loose = [line for listed, _, line in table if not listed]
+    ids = [cells[0] for listed, cells, _ in table if listed and cells]
+    if loose:
+        fails.append(f'case list has {len(loose)} line(s) with a "|" outside an ID table: '
+                     + ", ".join(repr(line[:60]) for line in loose))
+    elif not ids:
+        fails.append(f"case list is empty: {listing} has no table row under a first column ID")
+    if "" in ids:
+        fails.append(f"case list has {ids.count('')} row(s) without an id: {listing}")
+    ids = [i for i in ids if i]
+    if twice(ids):
+        fails.append(f"case list names an id twice: {', '.join(twice(ids))}")
+    return list(dict.fromkeys(ids))
+
+
+def stage_date_fails(values):
+    if len(values) != 1:
+        return [f"the report needs exactly one Tour date line, it has {len(values)}"]
+    try:
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", values[0]):
+            raise ValueError
+        age = (datetime.date.today() - datetime.date.fromisoformat(values[0])).days
+    except ValueError:
+        return [f"Tour date is not a YYYY-MM-DD day: {values[0]!r}"]
+    if age < 0:
+        return [f"Tour date is in the future: {values[0]}"]
+    if age > STAGE_MAX_AGE_DAYS:
+        return [f"the tour is {age} days old ({values[0]}); a promotion needs one of at most {STAGE_MAX_AGE_DAYS} days"]
+    return []
+
+
+def stage(args):
+    target = args["file"]
+    repo = args.get("repo") or git(os.getcwd(), "rev-parse", "--show-toplevel") or os.getcwd()
+    fails, notes = [], []
+    cases = stage_cases(repo, args.get("config"), target, fails)
+    if not os.path.isfile(target):
+        return finish(repo, fails + [f"report missing: {target}"], notes, target, "STAGE-TOUR")
+    lines = shown(read(target))
+    fails += stage_date_fails([m.group(1) for m in map(TOUR_DATE.match, lines) if m])
+    if not cases:  # nothing to compare the verdicts with; the reason is already a FAIL
+        return finish(repo, fails, notes, target, "STAGE-TOUR")
+
+    rows, loose = [], []
+    for head, cells, _ in table_lines(lines):
+        if cells and head and head[0] == "id" and "verdict" in head:
+            rows.append((cells[0], (cells + [""] * len(head))[head.index("verdict")]))
+        elif cells and not head and cells[0] in cases:  # cut off from its table: may contradict a row that counts
+            loose.append(cells[0])
+    seen = [i for i, _ in rows]
+    tally = dict.fromkeys(STAGE_VERDICTS, 0)
+    for cid, cell in rows:
+        m = STAGE_VERDICT.fullmatch(cell)
+        if m:
+            tally[next((g.upper() for g in m.groups() if g), "backlog")] += 1
+        else:
+            fails.append(f"{cid} has no valid verdict: {cell!r} (PASS or FAIL P1..P4 alone; anything else, also "
+                         "CASE-WRONG and EXTERNAL, needs backlog <id>)")
+    if loose:
+        fails.append(f"the report has row(s) outside a verdict table for: {', '.join(loose)}")
+    if twice(seen):
+        fails.append(f"the report has more than one row for: {', '.join(twice(seen))}")
+    unknown = [i for i in dict.fromkeys(seen) if i not in cases]
+    if unknown:
+        fails.append(f"the report has id(s) the case list does not: {', '.join(unknown)}")
+    missing = [i for i in cases if i not in seen + loose]
+    if missing:
+        fails.append(f"{len(missing)} listed case(s) without a verdict or backlog id: {', '.join(missing)}")
+    notes.append(f"{len(cases)} listed case(s): " + " · ".join(f"{v} {n}" for v, n in tally.items()))
+    return finish(repo, fails, notes, target, "STAGE-TOUR")
 
 
 def parse(argv):
     if not argv or argv[0] in ("-h", "--help"):
         print(__doc__)
         sys.exit(0 if argv else 2)
-    if argv[0] != "check":
-        die(f"unknown command: {argv[0]} (check)")
-    args, rest, i = {"review": []}, argv[1:], 0
+    if argv[0] not in ("check", "stage"):
+        die(f"unknown command: {argv[0]} (check | stage)")
+    args, rest, i = {"command": argv[0], "review": []}, argv[1:], 0
     while i < len(rest):
         a = rest[i]
         if a.startswith("--"):
             key = a[2:]
-            if key not in ("review", "repo", "config") or i + 1 >= len(rest):
+            if key not in ("review", "repo", "config") or (key == "review" and argv[0] == "stage") or i + 1 >= len(rest):
                 die(f"unknown option or missing value: {a}")
             if key == "review":
                 args["review"].append(rest[i + 1])
@@ -338,14 +499,16 @@ def parse(argv):
                 args[key] = rest[i + 1]
             i += 2
         elif "file" in args:
-            die(f"one slice or closing-note file, got a second: {a}")
+            die(f"one file (slice, closing note or stage tour report), got a second: {a}")
         else:
             args["file"] = a
             i += 1
     if "file" not in args:
-        die("usage: tour.py check <slice.md | closing-note.md> [--review f]... [--repo d] [--config f]")
+        die("usage: tour.py check <slice.md | closing-note.md> [--review f]... [--repo d] [--config f] | "
+            "tour.py stage <report.md> [--repo d] [--config f]")
     return args
 
 
 if __name__ == "__main__":
-    sys.exit(check(parse(sys.argv[1:])))
+    parsed = parse(sys.argv[1:])
+    sys.exit(stage(parsed) if parsed["command"] == "stage" else check(parsed))

@@ -11,6 +11,42 @@
   - Tests that stand for "the shipped default" (seven files) now name 6.2.
   - Not taken over from PR #37: the `acef-model` command, the newer-model notice in `acef-version-check` and the separate id scan script.
 
+## Unreleased — A stage tour that is incomplete or old stops the promotion (2026-12-24)
+
+Why: the stage tour (`method/SLICE_LANE.md` step 3c) was only a written rule. The CRM's Tour 17 (16 December 2026) left
+110 of 581 cases open: four testers shared one database and were told not to change shared data. The open rows stood in
+the report, got no backlog row, and nothing stopped (`acef-note` unusualspace-crm-1596 and -1597). Ram asked on
+2026-12-23 why the browser tours always stay incomplete and approved three things the same day ("43a"): the promotion
+stops while a listed case has no verdict and no backlog id; it stops while the tour is older than 7 days; every tester
+gets a throwaway database.
+
+- **`scripts/slice/tour.py stage <report.md>`** is new. Exit 0 passes, 1 stops with one `FAIL: <reason>` line per cause, 2 is
+  a usage or config error. `tour.py check` (the slice tour, step 3b) is unchanged.
+  - **Case list:** a host file of its own, named by the new `slice-method.json` key `stage_tour_cases`; every row of a
+    table whose first column is `ID` is a case, and any other line with a `|` is a FAIL that names it. Only rows in
+    fenced code or an HTML comment are left out without a message, also when the fence or comment is never closed. A
+    list inside the report was rejected: a dropped case would drop out of both.
+  - **Verdicts:** `PASS` and `FAIL P1`–`P4` stand alone; everything else, also `CASE-WRONG` and `EXTERNAL`, needs a
+    `backlog <id>` in the same cell, because both leave work for a person. A list of refused excuses was rejected in
+    review round 1: other wordings of the same excuse passed. The command prints the counts; the report states none.
+  - **Promotion or release:** the merge of the integration branch into `main`, and a release (step 7). It is a command of
+    its own. A `gate.sh` option or a `gate.commands` entry was rejected: hosts with their own gate script would not get
+    it, and an entry runs on slice gates too.
+  - **7 days:** counted from the report's `Tour date: YYYY-MM-DD` line, the day of its oldest verdict. The file time and
+    the commit date were rejected: a checkout or a later edit makes an old tour look new. Day 7 passes, day 8 stops.
+  - It also stops on a missing report, a missing or empty case list, a duplicate or unknown id, a verdict row cut off
+    from its table, and a date that is unreadable or in the future.
+- **Rules:** step 3c and `templates/slice/user-goal-tour.md` ("Aşama turu") name the verdicts, the one throwaway database
+  per tester, the `Tour date:` line and what the check does not see. The database rule is text; the check does not read it.
+- **Hosts that update:** `tour.py` and the template arrive with the normal update in hosts that installed the slice kit;
+  a host with a hand copy re-copies `tour.py` (`acef-version-check` reports the difference for hosts with an own
+  `slice-gate.sh`). Slice gates do not change, also without a case list. `tour.py stage` answers FAIL until the host adds `stage_tour_cases`, and it stops a promotion
+  only where the host's promotion step calls it (`docs/slice-lane/adoption.md`, "Stage tour before a promotion").
+- **Tests:** `scripts/slice/tests/test-stage-tour.sh` (red first; each FAIL rule removed once turns a case red),
+  `test-schema-types.sh`, `scripts/test-acef-install-profiles` (an older installed `tour.py` is replaced by the update).
+- **Not changed:** an open P1 or P2 finding is a verdict here; the coordinator still rules on it. Taking a gate's test
+  scope from the route check is not part of this change.
+
 ## Unreleased — 2026-12-21
 
 - Fixed 4 conformance false-green bugs in `scripts/acef-process-validator` and `claude-plugins/acef-bmad-guard/hooks/acef-bmad-hard-wall.mjs`:
