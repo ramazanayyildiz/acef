@@ -43,5 +43,5 @@ closing-note fields; the cost fields are read by hand for now (a parser is a lat
 export DB_DATABASE=<project>_testing_l1 PHPUNIT_CONFIG=phpunit.lane.xml    # lane DB; test runner config
 COMPOSER_AUTH='{"github-oauth":{"github.com":"<token>"}}' composer install  # one shot, not exported
 composer acef:gate      # the host defines this script as: scripts/gate.sh <this worktree> (the adapter ships none)
-REVIEW_MODEL=gpt-6-astra scripts/codex-review.sh docs/slices/evidence/<ID>/brief.md docs/slices/<ID>-review.md
+REVIEW_MODEL=<review-model> scripts/codex-review.sh docs/slices/evidence/<ID>/brief.md docs/slices/<ID>-review.md
 ```

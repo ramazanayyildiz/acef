@@ -26,8 +26,8 @@ Effort always comes from the role's `reasoningTier`, whichever step picked the m
 
 | Role | Claude model | Source |
 |---|---|---|
-| conductor, atdd, development | `claude-sonnet-5-5` | class |
-| code-review | `claude-sonnet-5-5` | class |
+| conductor, atdd, development | Sonnet | class |
+| code-review | Sonnet | class |
 | patch-assurance, process-judge, epic-process-judge | `opus` (always the newest Opus) | `roleModels` |
 
 **The Claude reviewer is named by the family alias `opus`** (owner decision 2026-12-21, Ram), so a new Opus needs no
@@ -40,15 +40,15 @@ id it is dispatched with. The id is the recorder's claim: ACEF does not read it 
 Development stays on Sonnet unless a host overrides it. This matches the table below: critical development may stay
 on Sonnet when an Opus review follows, and Patch Assurance and the Judges are that review.
 Cost note: review roles only. Hosts that run admitted roles on anthropic see Patch Assurance and both Judges move from
-Sonnet to Opus after `update-acef-installation`; no other role changes. OpenAI/Codex is unchanged: `gpt-6.1-sol` for
+Sonnet to Opus after `update-acef-installation`; no other role changes. OpenAI/Codex runs sol for
 every role, effort by the role tier, and no `roleModels` by default.
 
 **No downgrade of review roles** (owner decision 2026-10-27). For `code-review`, `patch-assurance`, `process-judge`
 and `epic-process-judge` the model never goes below the ACEF floor. Floors and model strength come only from the
 ACEF-owned `method/model-review-floors-v1.json` (installed as `.acef/model-review-floors.json`, reset on every update,
-loaded apart from any host policy). Its `modelRank` lists models weakest first: anthropic `claude-sonnet-5-5` <
-`opus`; openai `gpt-6.1-sol` < `gpt-6-astra` (ranking Astra does not choose it: Astra is still used only
-when Ram names it); `gpt-6.1-terra` is unranked. A review-role model missing from `modelRank` is rejected.
+loaded apart from any host policy). Its `modelRank` lists models weakest first: anthropic Sonnet <
+`opus`; openai the previous sol < sol < astra (ranking Astra does not choose it: Astra is still used only
+when Ram names it); terra is unranked. The openai floors stay on the previous sol (owner decision 2026-12-23). A review-role model missing from `modelRank` is rejected.
 `familyFloors` in the same file gives, for a family that `modelRank` names by its alias, the oldest accepted exact id.
 An exact id of that family from that version on ranks as the family, also one released later; an older one is
 rejected as unranked. A host that pins an exact Opus id at or above it keeps a valid policy.
@@ -78,18 +78,60 @@ Pick the class from the work, not from the size of the diff.
 
 | Class | Examples | Claude | Codex |
 |---|---|---|---|
-| critical | money, tenancy, permission, data loss, migrations, concurrency/locks: development AND review of that code; deciding whether a test can really fail | Opus | gpt-6.1-sol, high |
-| standard | normal feature development, light-slice review, design checks | Sonnet. Development of critical code may also stay on Sonnet when an Opus review follows. | gpt-6.1-sol, medium (the standard review setting) |
-| mechanical | renames, test-only fixture changes, ACEF adoption/update PRs, conflict resolution in merge prep, cleanup | Sonnet | gpt-6.1-sol, low (owner decision 2026-10-27) |
-| light | summarising long logs or junit, sorting failures against a known list, formatting reports/handoff/PR text, translation | Haiku | gpt-6.1-sol, low |
-| browser tours / exploratory UI | user-goal and exploration tours | — | gpt-6.1-terra |
+| critical | money, tenancy, permission, data loss, migrations, concurrency/locks: development AND review of that code; deciding whether a test can really fail | Opus | sol, high |
+| standard | normal feature development, light-slice review, design checks | Sonnet. Development of critical code may also stay on Sonnet when an Opus review follows. | sol, medium (the standard review setting) |
+| mechanical | renames, test-only fixture changes, ACEF adoption/update PRs, conflict resolution in merge prep, cleanup | Sonnet | sol, low (owner decision 2026-10-27) |
+| light | summarising long logs or junit, sorting failures against a known list, formatting reports/handoff/PR text, translation | Haiku | sol, low |
+| browser tours / exploratory UI | user-goal and exploration tours | — | terra |
 | trivial lookup | PR state, file lists | the coordinator itself from the shell, no agent | — |
 
 - Cleanup that deletes data, databases or worktrees is never Haiku: Sonnet or the coordinator itself.
 - Codex keeps one model (sol) and varies effort. Only terra is a different model, and only for browser work.
-- Astra (gpt-6-astra) only when Ram names it.
-- Model ids: Opus = the alias `opus` (always the newest Opus), Sonnet = `claude-sonnet-5-5`, Haiku = the current Haiku id of the host's Claude
-  Code. Update this page and the policy when a model generation changes.
+- Astra only when Ram names it.
+- Exact model ids live in one place (owner decision 2026-12-23, Ram): `providers.<id>.families` of the routing policy,
+  `method/model-routing-policy-v1.json`, installed as `.acef/model-routing-policy.json`. This page, templates and briefs
+  name the family; a host that pinned its own class models runs those. For the id:
+  `jq -r .providers.openai.families.sol .acef/model-routing-policy.json`; a host without that file (slice profile) reads
+  the `method/` copy in its ACEF checkout. Opus is the alias `opus` (always the newest Opus); Haiku is the current Haiku
+  id of the host's Claude Code. When a family moves, change `families`, the class models that use it, and `modelRank` in
+  `method/model-review-floors-v1.json`.
+- Codex default: the sol family (owner decision 2026-12-23, Ram). A host's own `review.codex_model` or
+  `REVIEW_MODEL` still wins in the Slice lane.
+
+## Empty review
+
+Owner decision 2026-12-23 (Ram). Why: on 2026-12-20 about 14 of 20 B2Press reviews on GPT-6.2 Sol came back empty within
+two hours; the cause is unknown and nobody has compared the two versions.
+
+**Empty** means that Codex ended normally (Slice lane: `exit=0` in the `CODEX-REVIEW` line) without reviewing anything. Two forms:
+- no report: `scripts/slice/codex-review.sh` prints `no output from the model this run` and itself exits 3;
+- a report without work, the form seen on 2026-12-20: 0 reasoning tokens and no command run, over in seconds (about 15),
+  every criterion left unverified. Its verdict line does not count, whatever it says. The run's session file under
+  `~/.codex/sessions/` has the count (`total_token_usage.reasoning_output_tokens` in the last `token_count` event).
+
+A timeout, a usage limit, a login error or a stop by the provider's security filter is not an empty review; handle its
+own cause.
+
+When a review on sol comes back empty (a host that itself runs on `sol-previous` skips this):
+1. Repeat the same review once, with the same brief, commit and effort, on `sol-previous`.
+   - Slice lane: run the review again with `REVIEW_MODEL=<sol-previous id>`; the host's `slice-method.json` stays as it is.
+   - Admitted roles, only in a run that reviews one story and has no saved sol record of that role: `sol-previous` is
+     below the policy's model, so the run needs the recorded exemption, and this owner decision is the approval for it.
+     Add `--routing-role-model <role>=<sol-previous id>` and
+     `--routing-role-model-exemption "<role>: empty sol review, one repeat (owner decision 2026-12-23)"` to the run's
+     `acef-state active-run` command and record the repeat with the `sol-previous` id. Both options stay until the run
+     closes, because the validator checks saved records against the run's current override; so a re-review of that story
+     runs on `sol-previous` too.
+   - Admitted roles in any other run: the override would fail the saved sol record, or put the later stories on
+     `sol-previous` as well. Repeat the review once on sol instead and say so in the log. If the role already has a
+     recorded actor for this story, keep that one; do not add a second reviewer actor.
+   - Admitted roles, both cases: do not record the empty review as an actor and do not write the repeat's
+     report over a recorded one: the record keeps the report's hash.
+2. Log the outcome, also when it cost little or the repeat is empty too:
+   `acef-note add <project> --tags method,rounds --what "empty review: <sol id> empty, <sol-previous id> <report|empty>, <task>" --fix "<what happened next>" --cost <minutes>`.
+3. Do not repeat a second time. If both are empty, look at Codex itself before starting another review.
+
+The next review starts on sol again; after an exemption, the next run does.
 
 ## Effort
 
