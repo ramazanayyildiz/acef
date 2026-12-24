@@ -218,6 +218,17 @@ done
 mini 'CASE-WRONG — decision D-42 requires shared data across workspaces · backlog B-77'; passes "X10 the same words next to a backlog id"
 for v in 'backlog [B-77](https://example.test/77)' 'backlog [#123](https://example.test/123)' '[backlog #123](https://example.test/123)' 'backlog #123'; do mini "$v"; passes "X11 '$v'"; done
 
+# round 2 of that review
+for v in 'EXTERNAL — provider · backlog  W-12' "$(printf 'backlog \t W-12')" 'backlog W-12.3' 'backlog [W-12.3](https://example.invalid/12)'; do mini "$v"; passes "X12 '$v'"; done
+for v in 'backlog W-12.<n>' 'backlog W-12.3<n>' 'backlog [W-12.<n>](https://example.invalid/12)' 'backlog  TBD'; do mini "$v"; fails "X13 '$v'" "TC-1 has no valid verdict: "; done
+FENCE='```'
+before() { { printf "$2"; cat "$1"; } > "$1.new" && mv "$1.new" "$1"; }
+mini; before "$RP" "<!-- Example opener:\n${FENCE}md\n-->\n\n"; passes "X14 a fence marker in a closed comment before the report"
+mini; printf "\n\n<!--\n$FENCE\n-->$SECOND" >> "$CL"; fails "X15 a listed case after a fence marker in a closed comment" "1 listed case(s) without a verdict or backlog id: TC-2"
+mini; printf "\n\n  <!-- note -->$SECOND" >> "$CL"; fails "X16 a listed case after a closed comment indented by two spaces" "1 listed case(s) without a verdict or backlog id: TC-2"
+mini; printf "\n\n$FENCE\n<!--\n$FENCE$SECOND" >> "$CL"; fails "X17 a listed case after a comment marker in a closed fence" "1 listed case(s) without a verdict or backlog id: TC-2"
+mini; printf "\n\n<!-- note$SECOND" >> "$CL"; passes "X18 a comment that is never closed hides the rest (known limit)"
+
 # ---- U usage ----
 stage >/dev/null; check "$?" 2 "U1 no report argument -> 2"
 fresh; stage "$RP" --review "$RP" >/dev/null; check "$?" 2 "U2 --review is not an option of stage -> 2"
