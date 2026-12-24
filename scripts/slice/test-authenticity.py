@@ -33,15 +33,19 @@ CATCH_BLOCK_RE = re.compile(r"\bcatch\s*\([^)]*\)\s*\{([^{}]*)\}")
 SILENT_CATCH_STMT_RE = re.compile(r"\b(?:continue|return)\s*;")
 # "catch, return; otherwise fail": the code after the catch only runs when nothing was thrown.
 FAIL_CALL_RE = re.compile(
-    r"(?:\$this\s*->\s*|(?:self|static|parent|[\\\w]*Assert)\s*::\s*|(?:assert|expect)\s*\.\s*)?fail\s*\("
+    r"(?:(?:\$this|test\s*\(\s*\))\s*->\s*|(?:self|static|parent|[\\\w]*Assert)\s*::\s*|(?:assert|expect)\s*\.\s*)?fail\s*\("
     r"|expect\s*\.\s*unreachable\s*\("
     r"|throw\s+new\b"
 )
-CATCH_HEAD_RE = re.compile(r"catch\s*(?:\(([^)]*)\)\s*)?\{")
-FINALLY_HEAD_RE = re.compile(r"finally\s*\{")
-FUNCTION_HEAD_RE = re.compile(r"\b(?:function|fn)\b|=>\s*$")
+HANDLER_HEAD_RE = re.compile(r"(?:catch\s*(?:\([^)]*\)\s*)?|(finally)\s*)\{")
+# Blocks that run on into the code after them; any other word before a brace starts a function, a class or a switch.
+OPEN_BLOCKS = {"if", "elseif", "else", "try", ""}
+LOOPS = {"for", "foreach", "while", "do", "await"}
+JUMP_RE = re.compile(r"\b(?:return|continue|break)\b")
 CATCH_ALL_RE = re.compile(r"(?:^|[\s|\\(])(?:Throwable|Exception|Error)\b")
-CHECK_RE = re.compile(r"\b(?:assert\w*|expect\w*|fail)\s*(?:\(|\.)|\bthrow\b")
+# PHPUnit's own assertion failure is a RuntimeException.
+CATCHES_FAILURE_RE = re.compile(r"(?:^|[\s|\\(])(?:Throwable|Exception|Error|RuntimeException|AssertionFailedError)\b")
+CHECK_RE = re.compile(r"\b(?:assert\w*|expect\w*|fail)\s*\(|\b(?:assert|expect)\s*\.\s*\w+\s*\(|\bthrow\b")
 
 CHUNK_START_RE = re.compile(
     r"(?:^|\n)[ \t]*(?:(?:public|protected|private)\s+)?function\s+|(?:^|\n)[ \t]*(?:it|test)\s*\("
@@ -257,56 +261,116 @@ def blank_strings_and_comments(text: str, php: bool) -> str:
     return "".join(out)
 
 
-def matching_brace(code: str, index: int, step: int) -> int:
-    """Index of the brace that closes (step 1) or opens (step -1) the one at index, or -1."""
+def matching(code: str, index: int, step: int, pair: str = "{}") -> int:
+    """Index of the bracket that closes (step 1) or opens (step -1) the one at index, or -1."""
     depth = 0
     while 0 <= index < len(code):
-        if code[index] in "{}":
-            depth += 1 if (code[index] == "{") == (step > 0) else -1
+        if code[index] in pair:
+            depth += 1 if (code[index] == pair[0]) == (step > 0) else -1
             if depth == 0:
                 return index
         index += step
     return -1
 
 
-def fails_when_nothing_is_thrown(code: str, end: int) -> bool:
-    """Is a failure the next thing that runs after the catch block that ends at `end`?
+def skip_space_back(code: str, index: int) -> int:
+    while index >= 0 and code[index].isspace():
+        index -= 1
+    return index
 
-    Follows the code past further catch blocks and past the end of enclosing blocks, but not out
-    of the function. A condition, a loop or any other statement in between means no.
-    """
-    pos = end
+
+def block_word(code: str, opening: int) -> str:
+    """The word that makes the block at `opening` what it is: "if", "try", ..., "" for a bare block."""
+    index = skip_space_back(code, opening - 1)
+    if index < 0 or code[index] in ";{}":
+        return ""
+    if code[index] == ")":
+        index = skip_space_back(code, matching(code, index, -1, "()") - 1)
+    if index < 0:
+        return "?"
+    word = re.search(r"\w*$", code[max(index - 40, 0) : index + 1]).group(0)
+    return word or "?"
+
+
+def handlers(code: str, pos: int):
+    """Yield (is finally, head, body, end) for each catch or finally block that follows pos."""
     while True:
         while pos < len(code) and code[pos].isspace():
             pos += 1
-        block = CATCH_HEAD_RE.match(code, pos) or FINALLY_HEAD_RE.match(code, pos)
-        if block:
-            close = matching_brace(code, block.end() - 1, 1)
-            if close < 0:
-                return False
-            if code.startswith("finally", pos) and re.search(r"\b(?:return|continue|break)\b", code[block.end() : close]):
-                return False
-            pos = close + 1
-        elif code.startswith("}", pos):
-            opening = matching_brace(code, pos, -1)
-            if opening < 0:
-                return False
-            head = code[max(code.rfind(c, 0, opening) for c in ";{}") + 1 : opening]
-            if FUNCTION_HEAD_RE.search(head):
-                return False
+        m = HANDLER_HEAD_RE.match(code, pos)
+        close = matching(code, m.end() - 1, 1) if m else -1
+        if close < 0:
+            return
+        yield bool(m.group(1)), m.group(0), code[m.end() : close], close + 1
+        pos = close + 1
+
+
+def failure_after(code: str, pos: int, returns: bool) -> int:
+    """Where the test fails if nothing was thrown: the first code that runs after the catch block ending at pos.
+
+    Follows the code past further catch blocks and out of enclosing blocks. -1 when anything else comes first (a
+    condition, another statement), at the end of the function, and when a catch that returns sits in a loop: the
+    other rounds are then not checked.
+    """
+    while True:
+        for is_finally, _, body, end in handlers(code, pos):
+            if is_finally and JUMP_RE.search(body):
+                return -1
+            pos = end
+        while pos < len(code) and code[pos].isspace():
             pos += 1
-        else:
-            return bool(FAIL_CALL_RE.match(code, pos))
+        if not code.startswith("}", pos):
+            return pos if FAIL_CALL_RE.match(code, pos) else -1
+        word = block_word(code, matching(code, pos, -1))
+        if word not in OPEN_BLOCKS and (returns or word not in LOOPS):
+            return -1
+        pos += 1
+
+
+def failure_is_swallowed(code: str, pos: int, php: bool) -> bool:
+    """Does a try around the failure at pos catch it without a check, or return over it in its finally?"""
+    depth = 0
+    for index in range(pos - 1, -1, -1):
+        if code[index] == "}":
+            depth += 1
+        elif code[index] == "{" and depth:
+            depth -= 1
+        elif code[index] == "{":
+            word = block_word(code, index)
+            if word not in OPEN_BLOCKS and word not in LOOPS:
+                return False
+            if word != "try":
+                continue
+            for is_finally, head, body, _ in handlers(code, matching(code, index, 1) + 1):
+                if is_finally and JUMP_RE.search(body):
+                    return True
+                if not is_finally and (not php or CATCHES_FAILURE_RE.search(head)) and not CHECK_RE.search(body):
+                    return True
+    return False
+
+
+def try_body(code: str, catch_start: int) -> str:
+    """The code inside the try that the catch at catch_start belongs to."""
+    end = skip_space_back(code, catch_start - 1)
+    while end >= 0 and code[end] == "}":
+        opening = matching(code, end, -1)
+        if block_word(code, opening) != "catch":
+            return code[opening + 1 : end]
+        end = skip_space_back(code, code.rfind("catch", 0, opening) - 1)
+    return ""
 
 
 def is_expected_failure(code: str, m: re.Match, php: bool) -> bool:
-    """The catch is the expected outcome: the test fails if nothing is thrown, and the catch is
-    either for a named exception or checks what it caught."""
-    caught = code[m.start() : m.start(1)]
-    catches_all = not php or bool(CATCH_ALL_RE.search(caught))
-    if catches_all and not CHECK_RE.search(code[m.start(1) : m.end(1)]):
-        return False
-    return fails_when_nothing_is_thrown(code, m.end())
+    """The catch is the expected outcome of the test: it checks what it caught or names an exception that is not an
+    assertion failure of the test itself, and the test fails when nothing is thrown."""
+    head, body = code[m.start() : m.start(1)], code[m.start(1) : m.end(1)]
+    if not CHECK_RE.search(body):
+        if not php or CATCH_ALL_RE.search(head):
+            return False
+        if CATCHES_FAILURE_RE.search(head) and CHECK_RE.search(try_body(code, m.start())):
+            return False
+    failure = failure_after(code, m.end(), bool(re.search(r"\breturn\b", body)))
+    return failure >= 0 and not failure_is_swallowed(code, failure, php)
 
 
 def scan_file(rel_path: str, text: str, added: set) -> list:
@@ -429,10 +493,10 @@ def main() -> None:
     for rel_path, ln, rule, msg in all_findings:
         print(f"{prefix}: {rel_path}:{ln} [{rule}] {msg}")
     if args.strict:
-        print(f"FAIL: {len(all_findings)} fake-green test pattern(s) in {scanned} changed test file(s)")
+        print(f"FAIL: {len(all_findings)} fake-green test pattern(s) in {scanned} changed test file(s){note}")
         sys.exit(1)
     print(
-        f"WARN: {len(all_findings)} fake-green test pattern(s) in {scanned} changed test file(s) "
+        f"WARN: {len(all_findings)} fake-green test pattern(s) in {scanned} changed test file(s){note} "
         "(warn-only; pass --strict to block)"
     )
     sys.exit(0)

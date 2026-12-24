@@ -293,9 +293,9 @@ run_scan "$B" "$H"; expect_only "added ++ lines keep the numbering" "tests/Featu
 # 12. "\ No newline at end of file" and a form feed do not shift the numbers
 printf '<?php\n$a = 1;\n$b = 2;' >"$REPO/tests/Feature/EofTest.php"
 B="$(commit "no newline at the end")"
-printf '<?php\n$a = 1;\n$b = 3;\n$this->addWarning("x");\n$c = 1;\n' >"$REPO/tests/Feature/EofTest.php"
+printf '<?php\n$a = 1;\n$this->addWarning("x");\n$b = 3;\n$c = 1;\n' >"$REPO/tests/Feature/EofTest.php"
 H="$(commit "newline added")"
-run_scan "$B" "$H"; expect_only "no-newline marker keeps the numbering" "tests/Feature/EofTest.php:4 [add-warning]"
+run_scan "$B" "$H"; expect_only "no-newline marker keeps the numbering" "tests/Feature/EofTest.php:3 [add-warning]"
 printf '<?php\n// a\fb\n$x = 1;\n$this->addWarning("x");\n' >"$REPO/tests/Feature/FeedTest.php"
 B="$H"; H="$(commit "form feed")"
 run_scan "$B" "$H"; expect_only "a form feed keeps the numbering" "tests/Feature/FeedTest.php:4 [add-warning]"
@@ -342,6 +342,15 @@ B="$H"; H="$(commit "one file only loses lines")"
 run_scan "$B" "$H"
 if [ "$RC" -eq 0 ] && echo "$OUT" | grep -q "^PASS: 1 changed test file(s) scanned" && echo "$OUT" | grep -q "1 without added lines"; then
   pass "a file without added lines is not counted as scanned"
+  printf '<?php\n$this->addWarning("x");\n' >"$REPO/tests/Feature/NewTest.php"
+  printf '<?php\n' >"$REPO/tests/Feature/EofTest.php"
+  B="$H"; H="$(commit "a finding and a file that only loses lines")"
+  run_scan "$B" "$H"
+  if echo "$OUT" | grep -q "^WARN: 1 fake-green test pattern(s) in 1 changed test file(s); 1 without added lines"; then
+    pass "the warning summary names it too"
+  else
+    bad "the warning summary names it too" "$OUT"
+  fi
 else
   bad "a file without added lines is not counted as scanned" "rc=$RC out=$OUT"
 fi
@@ -372,9 +381,10 @@ function test_each() {
 PHP
 catch_case "fail right after the enclosing blocks" php "" <<'PHP'
 function test_job() {
-    foreach ($jobs as $job) {
+    if ($job) {
         if ($job->mine()) {
-            try { $job->fire(); $this->fail('sent'); } catch (TransportException) { $job->release(); return; }
+            // the job of this test
+            try { $job->fire(); } catch (TransportException) { $job->release(); return; }
         }
     }
     $this->fail('no job');
@@ -392,6 +402,26 @@ it('refuses', () => {
   throw new Error('not refused');
 });
 JS
+catch_case "a RuntimeException around code without assertions" php "" <<'PHP'
+function test_injected() {
+    try { $this->pass($statement); } catch (\RuntimeException) { return; }
+    $this->fail('did not stop');
+}
+PHP
+catch_case "a loop that goes on after the catch" php "" <<'PHP'
+function test_none_works() {
+    foreach ($calls as $call) {
+        try { $call(); } catch (DomainException $e) { continue; }
+    }
+    $this->fail('always red');
+}
+PHP
+catch_case "Pest: test()->fail()" php "" <<'PHP'
+it('refuses', function () {
+    try { act(); } catch (DomainException $e) { return; }
+    test()->fail('not refused');
+});
+PHP
 catch_case "nothing fails after the catch" php 3 <<'PHP'
 function test_quiet() {
     try { $act(); $this->assertTrue($x); } catch (DomainException $e) { return; }
@@ -422,6 +452,72 @@ function test_nested() {
     $this->fail('always');
 }
 PHP
+catch_case "an outer catch swallows the fail" php 4 <<'PHP'
+function test_outer() {
+    try {
+        try { $act(); } catch (DomainException $e) { return; }
+        $this->fail('not refused');
+    } catch (\Throwable $e) { Log::info($e->getMessage()); }
+}
+PHP
+catch_case "an outer RuntimeException swallows PHPUnit's own failure" php 4 <<'PHP'
+function test_outer_runtime() {
+    try {
+        try { $act(); } catch (DomainException $e) { return; }
+        $this->fail('not refused');
+    } catch (RuntimeException $e) { }
+}
+PHP
+catch_case "an outer javascript catch swallows the fail" ts 4 <<'JS'
+it('refuses', async () => {
+  try {
+    try { await act(); } catch (e) { expect(e.code).toBe(1); return; }
+    expect.fail('not refused');
+  } catch (err) { console.log(err); }
+});
+JS
+catch_case "an outer finally returns over the fail" php 4 <<'PHP'
+function test_outer_finally() {
+    try {
+        try { $act(); } catch (DomainException $e) { return; }
+        $this->fail('not refused');
+    } finally { return; }
+}
+PHP
+catch_case "return inside a loop leaves the other rounds unchecked" php 4 <<'PHP'
+function test_every_input() {
+    foreach (['', 'x', null] as $bad) {
+        try { $act($bad); } catch (InvalidArgumentException $e) { return; }
+    }
+    $this->fail('every input must be refused');
+}
+PHP
+catch_case "a RuntimeException around an assertion" php 3 <<'PHP'
+function test_swallows() {
+    try { $this->assertNull($act()); } catch (\RuntimeException $e) { return; }
+    $this->fail('not refused');
+}
+PHP
+catch_case "a variable named expected is no check" js 3 <<'JS'
+it('refuses', async () => {
+  try { await act(); } catch (e) { console.log(expected.name, e); return; }
+  throw new Error('not refused');
+});
+JS
+catch_case "the fail belongs to code outside the helper" ts 3 <<'JS'
+async function probe({ page }) {
+  try { await page.act(); } catch (e) { expect(e).toBeTruthy(); return; }
+}
+throw new Error('always');
+JS
+catch_case "a method of an object is a function too" js 4 <<'JS'
+const helper = {
+  probe({ page }) {
+    try { page.act(); } catch (e) { expect(e).toBeTruthy(); return; }
+  }
+}
+throw new Error('always');
+JS
 catch_case "a finally that returns hides the fail" php 3 <<'PHP'
 function test_finally() {
     try { $act(); } catch (DomainException $e) { return; } finally { return; }
