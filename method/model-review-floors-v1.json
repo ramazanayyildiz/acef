@@ -1,10 +1,11 @@
 {
   "schema": "acef.model-review-floors.v1",
-  "note": "ACEF-owned (owner decision 2026-10-27, Ram): review roles never run below these floors without an owner exemption. update-acef-installation installs this file as .acef/model-review-floors.json and resets host edits; a host adds exemptions only, in providers.<id>.roleModelExemptions of its routing policy. modelRank lists models weakest first and is the only source of model strength; ranking a model does not choose it (gpt-6-astra is still used only when Ram names it; gpt-6.1-terra is a browser-tour model and stays unranked). familyFloors (owner decision 2026-12-21, Ram) maps a model family that modelRank names by its alias to the oldest accepted exact id of that family: opus is always the newest Opus, and every exact Opus id from that one on ranks as opus, so a new Opus needs no ACEF release. Actor and review records carry the exact id that ran, never the alias.",
+  "note": "ACEF-owned (owner decision 2026-10-27, Ram): review roles never run below these floors without an owner exemption. update-acef-installation installs this file as .acef/model-review-floors.json and resets host edits; a host adds exemptions only, in providers.<id>.roleModelExemptions of its routing policy. modelRank lists models weakest first and is the only source of model strength; ranking a model does not choose it (gpt-6-astra is still used only when Ram names it; gpt-6.1-terra is a browser-tour model and stays unranked). The openai floors stay on gpt-6.1-sol while the policy runs gpt-6.2-sol (owner decision 2026-12-23, Ram): a host pinned to 6.1 stays valid and an empty review can be repeated once on 6.1. familyFloors (owner decision 2026-12-21, Ram) maps a model family that modelRank names by its alias to the oldest accepted exact id of that family: opus is always the newest Opus, and every exact Opus id from that one on ranks as opus, so a new Opus needs no ACEF release. Actor and review records carry the exact id that ran, never the alias.",
   "providers": {
     "openai": {
       "modelRank": [
         "gpt-6.1-sol",
+        "gpt-6.2-sol",
         "gpt-6-astra"
       ],
       "reviewModelFloors": {
