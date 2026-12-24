@@ -103,7 +103,7 @@ Pick the class from the work, not from the size of the diff.
 Owner decision 2026-12-23 (Ram). Why: on 2026-12-20 about 14 of 20 B2Press reviews on GPT-6.2 Sol came back empty within
 two hours; the cause is unknown and nobody has compared the two versions.
 
-**Empty** means that Codex ended normally (`exit=0` in the `CODEX-REVIEW` line) without reviewing anything. Two forms:
+**Empty** means that Codex ended normally (Slice lane: `exit=0` in the `CODEX-REVIEW` line) without reviewing anything. Two forms:
 - no report: `scripts/slice/codex-review.sh` prints `no output from the model this run` and itself exits 3;
 - a report without work, the form seen on 2026-12-20: 0 reasoning tokens and no command run, over in seconds (about 15),
   every criterion left unverified. Its verdict line does not count, whatever it says. The run's session file under
@@ -119,12 +119,14 @@ When a review on sol comes back empty (a host that itself runs on `sol-previous`
      below the policy's model, so the run needs the recorded exemption, and this owner decision is the approval for it.
      Add `--routing-role-model <role>=<sol-previous id>` and
      `--routing-role-model-exemption "<role>: empty sol review, one repeat (owner decision 2026-12-23)"` to the run's
-     `acef-state active-run` command. Do not record the empty review as an actor; record the repeat with the
-     `sol-previous` id. Both options stay until the run closes, because the validator checks saved records against the
-     run's current override; so a re-review of that story runs on `sol-previous` too.
+     `acef-state active-run` command and record the repeat with the `sol-previous` id. Both options stay until the run
+     closes, because the validator checks saved records against the run's current override; so a re-review of that story
+     runs on `sol-previous` too.
    - Admitted roles in any other run: the override would fail the saved sol record, or put the later stories on
      `sol-previous` as well. Repeat the review once on sol instead and say so in the log. If the role already has a
-     recorded actor, keep that one; do not add a second reviewer actor.
+     recorded actor for this story, keep that one; do not add a second reviewer actor.
+   - Admitted roles, both cases: do not record the empty review as an actor and do not write the repeat's
+     report over a recorded one: the record keeps the report's hash.
 2. Log the outcome, also when it cost little or the repeat is empty too:
    `acef-note add <project> --tags method,rounds --what "empty review: <sol id> empty, <sol-previous id> <report|empty>, <task>" --fix "<what happened next>" --cost <minutes>`.
 3. Do not repeat a second time. If both are empty, look at Codex itself before starting another review.
