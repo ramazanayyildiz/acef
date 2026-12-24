@@ -267,5 +267,152 @@ else
   bad "bad base exits 2" "rc=$RC out=$OUT"
 fi
 
+# 10-17. Added lines are found in every changed test file, with the right numbers (log: unusualspace-crm-1593, 1594).
+commit() { git -C "$REPO" add -A; git -C "$REPO" commit -q -m "$1"; git -C "$REPO" rev-parse HEAD; }
+expect_only() { # <name> <expected "file:line [rule]" or ""> : the scan's findings are exactly this one line, or none
+  local got; got="$(printf '%s\n' "$OUT" | sed -n 's/^WARN: \(.*:[0-9][0-9]* \[[a-z-]*\]\).*/\1/p')"
+  if [ "$RC" -eq 0 ] && [ "$got" = "$2" ]; then pass "$1"; else bad "$1" "want '$2' got '$got' rc=$RC out=$OUT"; fi
+}
+
+# 10. A file marked -diff is scanned; an external diff tool or a textconv does not replace the text
+printf 'tests/Feature/Dark*.php -diff\ntests/Feature/Conv*.php diff=conv\n' >"$REPO/.gitattributes"
+git -C "$REPO" config diff.conv.textconv "true"
+B="$(commit "attributes")"
+printf '<?php\n$this->addWarning("x");\n' >"$REPO/tests/Feature/DarkTest.php"
+H="$(commit "dark file")"
+run_scan "$B" "$H"; expect_only "a -diff file is scanned" "tests/Feature/DarkTest.php:2 [add-warning]"
+printf '<?php\n$this->addWarning("x");\n' >"$REPO/tests/Feature/ConvTest.php"
+H2="$(commit "textconv file")"
+GIT_EXTERNAL_DIFF=true run_scan "$H" "$H2"; expect_only "external diff and textconv are not used" "tests/Feature/ConvTest.php:2 [add-warning]"
+
+# 11. An added line that starts with ++ is code, not a file header
+printf '<?php\n++$n;\n++$n;\n$this->addWarning("x");\n' >"$REPO/tests/Feature/PlusTest.php"
+B="$H2"; H="$(commit "plus plus")"
+run_scan "$B" "$H"; expect_only "added ++ lines keep the numbering" "tests/Feature/PlusTest.php:4 [add-warning]"
+
+# 12. "\ No newline at end of file" and a form feed do not shift the numbers
+printf '<?php\n$a = 1;\n$b = 2;' >"$REPO/tests/Feature/EofTest.php"
+B="$(commit "no newline at the end")"
+printf '<?php\n$a = 1;\n$b = 3;\n$this->addWarning("x");\n$c = 1;\n' >"$REPO/tests/Feature/EofTest.php"
+H="$(commit "newline added")"
+run_scan "$B" "$H"; expect_only "no-newline marker keeps the numbering" "tests/Feature/EofTest.php:4 [add-warning]"
+printf '<?php\n// a\fb\n$x = 1;\n$this->addWarning("x");\n' >"$REPO/tests/Feature/FeedTest.php"
+B="$H"; H="$(commit "form feed")"
+run_scan "$B" "$H"; expect_only "a form feed keeps the numbering" "tests/Feature/FeedTest.php:4 [add-warning]"
+
+# 13. Names git quotes, and names that look like a pathspec pattern
+printf '<?php\n$this->addWarning("x");\n' >"$REPO/tests/Feature/ÖdemeTest.php"
+B="$H"; H="$(commit "non-ascii name")"
+run_scan "$B" "$H"; expect_only "a quoted name is scanned" "tests/Feature/ÖdemeTest.php:2 [add-warning]"
+printf 'addWarning("x");\n' >"$REPO/tests/[id].test.js"
+B="$H"; H="$(commit "brackets")"
+run_scan "$B" "$H"; expect_only "a name with brackets is scanned" "tests/[id].test.js:1 [add-warning]"
+
+# 14. A renamed test is scanned for its new lines only; a file moved into the tests is new as a test
+{ printf '<?php\n$this->addWarning("old");\n'; for i in 1 2 3 4 5 6 7 8 9; do echo "\$line$i = $i;"; done; } >"$REPO/tests/Feature/BeforeTest.php"
+cp "$REPO/tests/Feature/BeforeTest.php" "$REPO/app/Draft.php"; echo '$draft = true;' >>"$REPO/app/Draft.php"
+B="$(commit "before the rename")"
+git -C "$REPO" mv tests/Feature/BeforeTest.php tests/Feature/AfterTest.php
+echo '$this->addWarning("new");' >>"$REPO/tests/Feature/AfterTest.php"
+H="$(commit "rename")"
+run_scan "$B" "$H"; expect_only "a renamed test: only the added line" "tests/Feature/AfterTest.php:12 [add-warning]"
+B="$H"; git -C "$REPO" mv app/Draft.php tests/Feature/DraftTest.php
+H="$(commit "move into tests")"
+run_scan "$B" "$H"; expect_only "a file moved into the tests is new there" "tests/Feature/DraftTest.php:2 [add-warning]"
+
+# 15. --repo may be a folder inside the repository
+printf '<?php\n$this->addWarning("x");\n' >"$REPO/tests/Feature/SubTest.php"
+B="$H"; H="$(commit "subfolder")"
+ROOT_REPO="$REPO"; REPO="$ROOT_REPO/app"; run_scan "$B" "$H"; REPO="$ROOT_REPO"
+expect_only "--repo inside the repository" "tests/Feature/SubTest.php:2 [add-warning]"
+
+# 16. The summary counts only files that were read
+printf '<?php\n$a = 1;\n' >"$REPO/tests/Feature/EofTest.php"
+printf '<?php\n$ok = 1;\n' >"$REPO/tests/Feature/NewTest.php"
+B="$H"; H="$(commit "one file only loses lines")"
+run_scan "$B" "$H"
+if [ "$RC" -eq 0 ] && echo "$OUT" | grep -q "^PASS: 1 changed test file(s) scanned" && echo "$OUT" | grep -q "1 without added lines"; then
+  pass "a file without added lines is not counted as scanned"
+else
+  bad "a file without added lines is not counted as scanned" "rc=$RC out=$OUT"
+fi
+
+# 17. silent-catch: "catch, return; otherwise fail" makes the test fail when nothing was thrown, so it is no finding.
+# Everything else that swallows the exception still is one.
+catch_case() { # <name> <extension> <expected line or ""> ; body on stdin
+  local file="tests/Feature/Catch$((++CASES))Test.$2"
+  { [ "$2" = php ] && echo '<?php' || echo '//'; cat; } >"$REPO/$file"
+  B="$H"; H="$(commit "$1")"; run_scan "$B" "$H"
+  expect_only "$1" "${3:+$file:$3 [silent-catch]}"
+}
+CASES=0
+catch_case "catch, return, then fail" php "" <<'PHP'
+function test_refused() {
+    try { $act(); } catch (DomainException $e) { $this->assertSame('no', $e->getMessage()); return; }
+    // nothing was thrown
+    $this->fail('not refused');
+}
+PHP
+catch_case "catch, continue, more catches, then fail" php "" <<'PHP'
+function test_each() {
+    foreach ($calls as $call) {
+        try { $call(); } catch (AuthorizationException) { continue; } catch (Throwable $e) { $this->fail("other {$e}"); }
+        self::fail('allowed');
+    }
+}
+PHP
+catch_case "fail right after the enclosing blocks" php "" <<'PHP'
+function test_job() {
+    foreach ($jobs as $job) {
+        if ($job->mine()) {
+            try { $job->fire(); $this->fail('sent'); } catch (TransportException) { $job->release(); return; }
+        }
+    }
+    $this->fail('no job');
+}
+PHP
+catch_case "a javascript throw after the catch" js "" <<'JS'
+it('refuses', () => {
+  try { act(); } catch (e) { expect(e.message).toBe('no'); return; }
+  throw new Error('not refused');
+});
+JS
+catch_case "nothing fails after the catch" php 3 <<'PHP'
+function test_quiet() {
+    try { $act(); $this->assertTrue($x); } catch (DomainException $e) { return; }
+    $this->assertSame(1, $y);
+}
+PHP
+catch_case "the fail depends on a condition" php 3 <<'PHP'
+function test_maybe() {
+    try { $act(); } catch (DomainException $e) { return; }
+    if ($strict) { $this->fail('not refused'); }
+}
+PHP
+catch_case "a catch-all that checks nothing" php 3 <<'PHP'
+function test_any() {
+    try { $act(); } catch (\Throwable $e) { return; }
+    $this->fail('not refused');
+}
+PHP
+catch_case "a javascript catch that checks nothing" js 3 <<'JS'
+it('refuses', () => {
+  try { act(); } catch (e) { return; }
+  throw new Error('not refused');
+});
+JS
+catch_case "the fail belongs to another function" php 3 <<'PHP'
+function test_nested() {
+    function helper() { try { act(); } catch (DomainException $e) { return; } }
+    $this->fail('always');
+}
+PHP
+catch_case "a finally that returns hides the fail" php 3 <<'PHP'
+function test_finally() {
+    try { $act(); } catch (DomainException $e) { return; } finally { return; }
+    $this->fail('never reached');
+}
+PHP
+
 echo "test-authenticity: ok=$ok fail=$fail"
 [ "$fail" -eq 0 ]
