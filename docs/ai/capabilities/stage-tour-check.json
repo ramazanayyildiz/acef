@@ -40,8 +40,9 @@
   "limitations": [
     "Wired, not enforced by ACEF: tour.py stage stops a promotion only where the host's promotion or release step calls it. ACEF owns no merge; no hook or validator runs it.",
     "The case list and the date are the host's claims. The check cannot see a case that is missing from the list, a date that is not the oldest verdict's, or a verdict that did not come from a real browser.",
-    "A backlog id is checked for its form only (it contains a digit); a host's backlog can live in another repository.",
-    "The reason after EXTERNAL or CASE-WRONG is free text: a placeholder and four known excuses are refused, any other text closes the row. The counts line shows how many rows were closed that way.",
+    "A backlog id is checked for its form only (letters, digits, -, _ or #, with a digit); whether it exists is not looked up, a host's backlog can live in another repository.",
+    "The text next to a backlog id is not judged: any verdict but PASS and FAIL P1..P4 passes with an id. The printed counts show how many rows are open that way.",
+    "In the case list, rows inside fenced code or an HTML comment are not cases and are not reported; a comment or fence that is never closed hides the rest of the file.",
     "The files arrive by the normal update only in hosts with a sliceKit record; other hosts copy tour.py by hand.",
     "An open FAIL P1 or P2 is a verdict and passes this check; the coordinator rules on findings (step 3c).",
     "The candidate the tour walked is not compared with the commit that is promoted.",
@@ -52,12 +53,12 @@
     {
       "layer": "tests",
       "ref": "scripts/slice/tests/test-stage-tour.sh",
-      "note": "2026-12-24: 201 checks pass; red first (184 failing before the subcommand existed). 24 removals or changes, at least one per FAIL rule, each turn a case red."
+      "note": "2026-12-24, after review round 1: 273 checks pass; the reviewer's inputs were committed red first (57 failing). 30 removals or changes, at least one per rule, each turn a case red."
     },
     {
       "layer": "cli",
       "ref": "note:tour-18-trial",
-      "note": "2026-12-24: read-only trial on a scratch copy of the CRM's Tour 18 report and its 130-row gap list. The check read 88 PASS, 23 FAIL, 14 CASE-WRONG and 5 EXTERNAL, the report's own totals; it passed after the Tour date and CASES lines and a reason on 19 rows were added."
+      "note": "2026-12-24: read-only trial on a scratch copy of the CRM's Tour 18 report and its 130-row gap list. The gap list passes as a case list unchanged. The report read 88 PASS and 23 FAIL; it passed after a Tour date line and a backlog id on its 14 CASE-WRONG and 5 EXTERNAL rows were added."
     }
   ],
   "createdAt": "2026-12-24"

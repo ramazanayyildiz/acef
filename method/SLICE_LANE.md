@@ -249,22 +249,27 @@ backlog -> slice file -> own worktree + port + DB    ->  simplify pass (2b)     
    they prove what was scripted, the stage tour looks for what nobody scripted.
    **Case list and verdicts** (owner decision 2026-12-23: a tour that stays incomplete stops the promotion). The cases
    the tour walks stand in a file of the host, written before the tour and apart from its report: a table row per case,
-   its id in the first column `ID` (`slice-method.json` → `stage_tour_cases`). A case no browser can walk is not listed.
-   Every listed case ends in the report with a verdict from a real browser, `PASS`, `FAIL P1`–`P4`,
-   `CASE-WRONG — <decision>` (the product is right by a recorded decision, the case text is old) or
-   `EXTERNAL — <what is left, for whom>` (a step only an outside party's real page can finish), or stays open as
-   `backlog <id>`. "No fixture", "shared data", "the switch is off" and "not enough time" are not verdicts: the tester
-   builds the fixture, turns the switch and goes on.
+   its id in the first column `ID` (`slice-method.json` → `stage_tour_cases`), and no other table. A case no browser can
+   walk is not listed. Every listed case ends in the report with a verdict from a real browser: `PASS` or `FAIL P1`–`P4`,
+   which stand alone in their cell. Everything else is open work and counts only with a backlog id in the same cell:
+   `CASE-WRONG — <decision> · backlog <id>` (the product is right by a recorded decision, somebody must still change the
+   case text), `EXTERNAL — <what is left, for whom> · backlog <id>` (a step only an outside party's real page can
+   finish, somebody must still do it), or `backlog <id>`. "No fixture", "shared data", "the switch is off" and "not
+   enough time" are no reason to stop: the tester builds the fixture, turns the switch and goes on.
    **One throwaway database per tester:** every tester of a stage tour gets an own database, made for this tour and
    dropped by its exact name afterwards, and is expected to create, change and delete data in it. Two testers never share
    one, and no tester is told to leave data unchanged because others use it.
    **The promotion stops:** `scripts/slice/tour.py stage <report.md>` runs before the integration branch is merged into
    `main` and before a release (step 7). Any exit code but 0 stops it: a listed case without a verdict and backlog id, a
-   report or case list that is missing or does not add up, or a tour older than 7 days. The days count from the report's
-   `Tour date:` line, the day of its oldest verdict; a report that takes over rows of an earlier tour carries that
-   tour's date. The check is not part of a slice gate. A slice merged straight into `main` on the owner's word is not a
-   promotion; in a host without an integration branch the release is. A host that has not configured a case list keeps
-   its normal gates and is stopped here. A `FAIL` is a verdict: the coordinator still rules on open findings as above.
+   report or case list that is missing or cannot be read in full, or a tour older than 7 days. The days count from the
+   report's `Tour date:` line, the day of its oldest verdict; a report that takes over rows of an earlier tour carries
+   that tour's date. The check is not part of a slice gate. A slice merged straight into `main` on the owner's word is
+   not a promotion; in a host without an integration branch the release is. A host that has not configured a case list
+   keeps its normal gates and is stopped here. A `FAIL` is a verdict: the coordinator still rules on open findings as
+   above.
+   **What the check does not see:** whether the date is true, whether the host's case list is complete, whether a browser
+   was really used, whether the backlog id exists, and whether each tester had an own database. Nothing stops until the
+   host lists its cases and calls the command in its promotion step.
 
 4. **Independent review** in a separate session (`templates/slice/review-brief.md` +
    `templates/slice/review-checklist.md`). Verify the claims, not the report. Re-apply every developer mutation and add
@@ -478,7 +483,7 @@ scripts/slice/tour.py                slice tour record check ("check"): applicab
                                      present and bound to the candidate, persona/viewports/coverage, a disposition per
                                      finding, no open blocker, the review names the report; structure, not exploration.
                                      "stage", before a promotion or release (3c): every listed case has a verdict or a
-                                     backlog id, the counts add up, the tour is at most 7 days old
+                                     backlog id, the tour is at most 7 days old; prints the counts
 scripts/slice/registry.py            pattern-registry & graduation checks ("check-surface": UI coverage / confirmed
                                      risk acceptance + doNotCopy added-line regex; "check-graduation": closing-note
                                      Kalıp mezunu line verified against registry IDs or safe relative files)

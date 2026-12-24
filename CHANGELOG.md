@@ -12,16 +12,20 @@ gets a throwaway database.
 - **`scripts/slice/tour.py stage <report.md>`** is new. Exit 0 passes, 1 stops with one `FAIL: <reason>` line per cause, 2 is
   a usage or config error. `tour.py check` (the slice tour, step 3b) is unchanged.
   - **Case list:** a host file of its own, named by the new `slice-method.json` key `stage_tour_cases`; every row of a table
-    whose first column is `ID` is a case. A list inside the report was rejected: a dropped case would drop out of both.
+    whose first column is `ID` is a case, and any other line with a `|` is a FAIL that names it, so no case drops out
+    silently. A list inside the report was rejected: a dropped case would drop out of both.
+  - **Verdicts:** `PASS` and `FAIL P1`–`P4` stand alone; everything else, also `CASE-WRONG` and `EXTERNAL`, needs a
+    `backlog <id>` in the same cell, because both leave work for a person. A list of refused excuses was rejected in
+    review round 1: other wordings of the same excuse passed. The command prints the counts; the report states none.
   - **Promotion or release:** the merge of the integration branch into `main`, and a release (step 7). It is a command of
     its own. A `gate.sh` option or a `gate.commands` entry was rejected: hosts with their own gate script would not get
     it, and an entry runs on slice gates too.
   - **7 days:** counted from the report's `Tour date: YYYY-MM-DD` line, the day of its oldest verdict. The file time and
     the commit date were rejected: a checkout or a later edit makes an old tour look new. Day 7 passes, day 8 stops.
-  - It also stops on a missing report, a missing or empty case list, a duplicate or unknown id, a date that is
-    unreadable or in the future, an excuse in place of a verdict, and counts that do not match the list and the rows.
+  - It also stops on a missing report, a missing or empty case list, a duplicate or unknown id, a verdict row cut off
+    from its table, and a date that is unreadable or in the future.
 - **Rules:** step 3c and `templates/slice/user-goal-tour.md` ("Aşama turu") name the verdicts, the one throwaway database
-  per tester and the two report lines. The database rule is text; the check does not read it.
+  per tester, the `Tour date:` line and what the check does not see. The database rule is text; the check does not read it.
 - **Hosts that update:** `tour.py` and the template arrive with the normal update in hosts that installed the slice kit;
   a host with a hand copy re-copies `tour.py` (`acef-version-check` reports the difference for hosts with an own
   `slice-gate.sh`). Slice gates do not change, also without a case list. `tour.py stage` answers FAIL until the host adds `stage_tour_cases`, and it stops a promotion

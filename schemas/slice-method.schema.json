@@ -17,7 +17,7 @@
     "user_profiles": { "type": "string", "description": "Son kullanıcı profilleri belgesi (şablon templates/slice/user-profiles.md; ör. docs/product/users.md), depo köküne göreli. UI'a dokunan işte 'Hedef kullanıcı' satırının ve scripts/slice/ui-copy-hints.py'nin kaynağı (method/PRODUCT_LANGUAGE.md). Yetki rolleri değildir." },
     "locks_file": { "type": "string" },
     "backlog_file": { "type": "string" },
-    "stage_tour_cases": { "type": "string", "minLength": 1, "description": "Aşama turunun vaka listesi (method/SLICE_LANE.md adım 3c), depo köküne göreli: ilk sütunu ID olan tabloların her satırı bir vakadır. Yalnız scripts/slice/tour.py stage okur (main'e terfi ya da sürüm öncesi); dilim kapısı okumaz. Yoksa tour.py stage FAIL verir." },
+    "stage_tour_cases": { "type": "string", "minLength": 1, "description": "Aşama turunun vaka listesi (method/SLICE_LANE.md adım 3c), depo köküne göreli: ilk sütunu ID olan tabloların her satırı bir vakadır; dosyada başka tablo olmaz. Yalnız scripts/slice/tour.py stage okur (main'e terfi ya da sürüm öncesi); dilim kapısı okumaz. Yoksa tour.py stage FAIL verir." },
     "interventions_file": { "type": "string" },
     "selfcheck": { "type": "string", "description": "İnceleme öncesi öz-denetim komutu (dev-report öz-denetim bölümü)." },
     "gate": {

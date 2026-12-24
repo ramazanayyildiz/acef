@@ -51,21 +51,20 @@ Coverage: complete | incomplete — <ulaşılamayan>
 Entegrasyon dalı `main`'e ya da bir sürüme çıkmadan önceki tur (`Mode: outcome`). Terfi, `scripts/slice/tour.py stage <report.md>` çıkış 0 vermeden yapılmaz.
 
 - **Her test ajanına ayrı, tek kullanımlık veritabanı:** bu tur için açılır, yalnız o ajanındır, tur sonunda tam adıyla silinir. Ajan kendi veritabanında serbestçe ekler, değiştirir, siler, ayar açıp kapatır. İki ajan bir veritabanını paylaşmaz; "ortak veriyi değiştirme" denmez. `Environment:` satırı her ajanın veritabanını adıyla yazar.
-- **Vaka listesi** turdan önce yazılır ve rapordan ayrı bir dosyadır (`slice-method.json` → `stage_tour_cases`): her vaka bir tablo satırı, ilk sütun `ID` (`| ID | Persona | Hedef |`). Tarayıcıda yürünemeyen vaka listeye girmez.
-- **Her vaka bir kararla biter**, karar gerçek tarayıcıdan gelir:
+- **Vaka listesi** turdan önce yazılır ve rapordan ayrı bir dosyadır (`slice-method.json` → `stage_tour_cases`): her vaka bir tablo satırı, ilk sütun `ID` (`| ID | Persona | Hedef |`). Dosyada başka tablo ya da `|` içeren satır olmaz; tablo içinde boş satır ya da not olmaz. Tarayıcıda yürünemeyen vaka listeye girmez.
+- **Her vaka bir kararla biter**, karar gerçek tarayıcıdan gelir. `PASS` ve `FAIL P1`–`P4` hücrede tek başına durur; başka her karar açık iştir ve yalnız aynı hücrede `backlog <id>` varsa sayılır:
   - `PASS`: adımlar yapıldı, beklenen sonuç görüldü.
   - `FAIL P1` … `FAIL P4`: iki kez tekrarlandı; adımlar, beklenen, görülen, ekran görüntüsü.
-  - `CASE-WRONG — <karar>`: ürün kayıtlı bir karara göre doğru, vaka metni eski.
-  - `EXTERNAL — <kalan adım, kim yapacak>`: yalnız dış tarafın gerçek sayfasında bitebilen adım; ona kadar her şey yapılır.
+  - `CASE-WRONG — <karar> · backlog <id>`: ürün kayıtlı bir karara göre doğru, vaka metni eski; metni biri değiştirecek.
+  - `EXTERNAL — <kalan adım, kim yapacak> · backlog <id>`: yalnız dış tarafın gerçek sayfasında bitebilen adım; ona kadar her şey yapılır.
   - `backlog <id>`: vaka açık kaldı ve backlog satırı var.
-- **Karar olmayanlar:** "fixture yok", "ortak veri", "ayar kapalı", "zaman yetmedi". Fixture kurulur, ayar açılır, devam edilir.
+- **Durma nedeni olmayanlar:** "fixture yok", "ortak veri", "ayar kapalı", "zaman yetmedi". Fixture kurulur, ayar açılır, devam edilir.
 - Ajan her vakadan sonra satırını yazar; duran bir tur hiçbir sonucu kaybetmez.
 
-Rapora eklenen iki satır ve karar tablosu (anahtarlar ve sütun adları `ID`, `Verdict` sabit; birden çok tablo olabilir, vaka başına tek satır):
+Rapora eklenen satır ve karar tablosu (`Tour date` anahtarı ile `ID`, `Verdict` sütun adları sabit; birden çok tablo olabilir, vaka başına tek satır; sayıları komut kendisi yazar):
 
 ```
 Tour date: <YYYY-MM-DD: rapordaki EN ESKİ kararın günü; önceki turdan satır alındıysa o turun tarihi>
-CASES: <n> · PASS <n> · FAIL <n> · CASE-WRONG <n> · EXTERNAL <n> · backlog <n>
 
 | ID | Verdict | Yapılan | Görülen | Ekran görüntüsü |
 |---|---|---|---|---|
