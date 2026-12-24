@@ -93,7 +93,7 @@ need templates/slice/closing-note.md 'Süre-geliştirme-dk:' 'Süre-inceleme-dk:
 for f in templates/slice/slice.md templates/slice/review-r2.md; do
     need "$f" 'Sonraki adım doğrulanmamış bir kod ya da sağlayıcı iddiasına dayanıyorsa önce onu sına'
 done
-need templates/slice/review-checklist.md '| A8 |' 'gerçek sağlayıcı yolu (test ortamı) denendi mi' 'gerçek ödeme ya da mesaj gönderilmez' 'yeni kanıt dosyası açılmaz' '"uygulanmaz: <' '"denenmedi: <neden>"'
+need templates/slice/review-checklist.md '| A8 |' 'gerçek sağlayıcı yolu (test ortamı) denendi mi' 'gerçek ödeme ya da mesaj gönderilmez' 'yeni kanıt dosyası açılmaz' 'Koşullardan biri yoksa "uygulanmaz: <dış sağlayıcı' '"denenmedi: <neden>"'
 need method/SLICE_LANE.md 'a fix that rests on an unverified code or provider claim tests that'
 if grep -q 'A8-' templates/slice/review-checklist.md; then fail "row A8 names an evidence file that method/control-dosing.json sliceEvidence does not list"; else pass "row A8 names no evidence file"; fi
 need templates/slice/invariants-skeleton.md '**Kural**' '**Kaynak**' '**Nasıl sınanır**' '**Sabitleyen testler**' 'I<n>'
