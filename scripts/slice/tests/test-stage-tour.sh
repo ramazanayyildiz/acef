@@ -3,13 +3,11 @@
 # valid record, breaks one rule, and asserts exit 1 AND that rule's reason, so removing a rule turns its case red.
 #   OK  a complete report passes: every verdict kind, an open row with a backlog id, several ledger tables, other tables
 #   H   a host without a case list: its normal gate (light and --full) is unchanged; the promotion check itself stops
-#   L   the case list: missing, no ID table, a row without an id, an id twice
+#   L   the case list: missing, empty, a line with a "|" outside an ID table, a row without an id, an id twice
 #   R   the report: missing, or the same file as the case list
 #   D   "Tour date:": exactly one line, a real YYYY-MM-DD day, not in the future, at most 7 days old (day 7 passes)
-#   V   verdicts: only the listed ones; an excuse, a placeholder, a bare EXTERNAL/CASE-WRONG or a backlog row without an
-#       id is no verdict
-#   I   ids: a listed case without a row, a row twice, an id the list does not have
-#   C   "CASES:": the line, its total against the case list, each count against the rows
+#   V   verdicts: PASS and FAIL P1..P4 alone; every other cell needs a backlog id
+#   I   ids: a listed case without a row, a row twice, a row cut off from its table, an id the list does not have
 #   X   the inputs of the independent review of PR #44: listed cases that disappeared, table boundaries, backlog ids
 #   U   usage and unreadable config exit 2; --review belongs to "check"
 set -u
@@ -59,16 +57,18 @@ cat > "$CL" <<'MD'
 | S-4 | change the logo |
 | S-5 | cancel a booking |
 
-| Term | Meaning |
-|---|---|
-| S-99 | not a case: this table has no ID column |
+<!-- not listed yet:
+| S-97 | in a comment |
+-->
+```
+| S-98 | in a fence |
+```
 MD
 cat > "$RP" <<MD
 GÖREV: TAMAMLANDI
 FINDINGS: 1
 Mode: outcome
 Tour date: $(day 1)
-CASES: 5 · PASS 1 · FAIL 1 · CASE-WRONG 1 · EXTERNAL 1 · backlog 1
 
 | id | önem | yer |
 |---|---|---|
@@ -80,13 +80,13 @@ CASES: 5 · PASS 1 · FAIL 1 · CASE-WRONG 1 · EXTERNAL 1 · backlog 1
 |---|---|---|---|---|
 | S-1 | P0 | PASS | sent it \| twice | arrived |
 | S-2 | P1 | **FAIL P3** | booked | the button is cut off |
-| S-3 | P0 | EXTERNAL — the bank's own sandbox page, by a person on the test server | all steps before it | form opens |
+| S-3 | P0 | EXTERNAL — the bank's own sandbox page, by a person on the test server · backlog W-13 | all steps before it | form opens |
 
 ## Cases B
 
 | ID | Verdict | Seen |
 |---|---|---|
-| S-4 | CASE-WRONG — decision D-4: archived, not deleted | archive button |
+| S-4 | CASE-WRONG — decision D-4: archived, not deleted · backlog [W-14](https://example.test/14) | archive button |
 | S-5 | backlog W-12 | not walked |
 
 \`\`\`
@@ -94,6 +94,10 @@ CASES: 5 · PASS 1 · FAIL 1 · CASE-WRONG 1 · EXTERNAL 1 · backlog 1
 |---|---|
 | S-1 | PASS |
 \`\`\`
+
+<!-- | S-1 | PASS | an older row -->
+
+    | S-1 | PASS |
 
 ## Case text to change
 
@@ -106,7 +110,7 @@ MD
 # ---- OK ----
 fresh; out=$(stage "$RP"); check "$?" 0 "OK1 a complete report passes"
 has "$out" "STAGE-TOUR PASS" "OK1 summary line"
-has "$out" "PASS 1 · FAIL 1 · CASE-WRONG 1 · EXTERNAL 1 · backlog 1" "OK1 prints the counts, open rows included"
+has "$out" "5 listed case(s): PASS 1 · FAIL 1 · CASE-WRONG 1 · EXTERNAL 1 · backlog 1" "OK1 prints the counts, open rows included"
 fresh; mv "$RP" "$T/outside.md"; stage "$T/outside.md" >/dev/null; check "$?" 0 "OK2 a report outside the tree is read (the case list comes from the tree)"
 fresh; (cd "$T" && stage "$R/$RP" --repo "$R" >/dev/null); check "$?" 0 "OK3 --repo from another directory"
 fresh; edit "$RP" "| S-1 | P0 | PASS |" "| S-1 | P0 | pass |"
@@ -125,10 +129,17 @@ fresh; config '"stage_tour_cases": ["docs/tour-cases.md"], '; fails "H7 a path t
 
 # ---- L the case list ----
 fresh; rm "$CL"; fails "L1 case list file missing" "case list missing: $CL"
-fresh; printf '# Stage tour cases\n\n| Case | Goal |\n|---|---|\n| S-1 | x |\n' > "$CL"; fails "L2 case list without an ID table" "case list is empty: $CL"
+fresh; printf '# Stage tour cases\n\n| Case | Goal |\n|---|---|\n| S-1 | x |\n' > "$CL"; fails "L2 case list without an ID table" "case list has 3 line(s) with a \"|\" outside an ID table: '| Case | Goal |', '|---|---|', '| S-1 | x |'"
 fresh; : > "$CL"; fails "L3 case list file empty" "case list is empty: $CL"
+fresh; printf '| ID | Goal |\n|---|---|\n' > "$CL"; fails "L3b an ID table without a row" "case list is empty: $CL"
 fresh; edit "$CL" "| S-5 | cancel a booking |" "| S-5 | cancel a booking |\n|  | archive a person |"; fails "L4 a listed case without an id" "case list has 1 row(s) without an id"
 fresh; edit "$CL" "| S-5 | cancel a booking |" "| S-5 | cancel a booking |\n| S-1 | again |"; fails "L5 an id twice in the case list" "case list names an id twice: S-1"
+loose() { fails "$1" "case list has $2 line(s) with a \"|\" outside an ID table: $3"; }
+fresh; edit "$CL" "| S-5 | cancel a booking |" "| S-5 | cancel a booking |\n S-6 | a row without the leading pipe |"; loose "L6 a listed row without its leading pipe" 1 "'S-6 | a row without the leading pipe |'"
+fresh; edit "$CL" "| S-3 | member | pay by card |" "\n| S-3 | member | pay by card |"; sed -i.bak '/^| S-3 /d' "$RP"; loose "L7 a listed row after a blank line" 1 "'| S-3 | member | pay by card |'"
+fresh; edit "$CL" "| S-5 | cancel a booking |" "| S-5 | cancel a booking |\n\n    | S-6 | indented |"; loose "L8 a listed row indented by four spaces" 1 "'| S-6 | indented |'"
+fresh; printf '\n| Term | Meaning |\n|---|---|\n' >> "$CL"; loose "L9 another table in the case list" 2 "'| Term | Meaning |'"
+fresh; printf '\n| ID | Goal |\n|---|\n| S-6 | x |\n' >> "$CL"; loose "L10 a separator with fewer cells than its ID header" 3 "'| ID | Goal |', '|---|', '| S-6 | x |'"
 
 # ---- R the report ----
 fresh; rm "$RP"; fails "R1 report missing" "report missing: $RP"
@@ -149,7 +160,7 @@ fresh; touch -t 202001010000 "$RP"; stage "$RP" >/dev/null; check "$?" 0 "D9 the
 
 # ---- V verdicts ----
 bad_verdict() { # <label> <verdict cell>: S-1's PASS becomes this
-    fresh; edit "$RP" "| S-1 | P0 | PASS |" "| S-1 | P0 | $2 |"; edit "$RP" "PASS 1 ·" "PASS 0 ·"
+    fresh; edit "$RP" "| S-1 | P0 | PASS |" "| S-1 | P0 | $2 |"
     fails "$1" "S-1 has no valid verdict: "
 }
 bad_verdict "V1 'no fixture' as a verdict" "no fixture"
@@ -160,47 +171,34 @@ bad_verdict "V5 an unfilled placeholder" "<verdict>"
 bad_verdict "V6 PASS with a restriction" "PASS (form opened, not saved)"
 bad_verdict "V7 FAIL without a severity" "FAIL"
 bad_verdict "V8 INCOMPLETE" "INCOMPLETE"
-bad_verdict "V9 EXTERNAL without what is left" "EXTERNAL"
-bad_verdict "V10 CASE-WRONG without the decision" "CASE-WRONG"
-bad_verdict "V11 EXTERNAL with a placeholder" "EXTERNAL — <what is left>"
+bad_verdict "V9 EXTERNAL alone" "EXTERNAL"
+bad_verdict "V10 CASE-WRONG with a decision, no backlog id" "CASE-WRONG — decision D-42"
+bad_verdict "V11 a backlog id without the word backlog" "EXTERNAL — W-12"
 bad_verdict "V12 backlog without an id" "backlog"
 bad_verdict "V13 backlog with a word that is no id" "backlog later"
-excuse() { # <label> <verdict cell> <count label>
-    fresh; edit "$RP" "| S-1 | P0 | PASS |" "| S-1 | P0 | $2 |"; edit "$RP" "PASS 1 ·" "PASS 0 ·"
-    fails "$1" "S-1 gives an excuse, not a verdict: "
-}
-excuse "V14 EXTERNAL because there is no fixture" "EXTERNAL — no fixture"
-excuse "V15 EXTERNAL because the data is shared" "EXTERNAL — shared data, not changed"
-excuse "V16 CASE-WRONG because time ran out" "CASE-WRONG — not enough time"
-excuse "V17 EXTERNAL because a switch is off" "EXTERNAL — switch is off"
-excuse "V18 the same in Turkish" "EXTERNAL — fixture yok"
+bad_verdict "V14 a link whose text is a placeholder" "backlog [TBD](https://example.test/12)"
+bad_verdict "V15 an id that is half a placeholder" "backlog W-1<n>"
+fresh; edit "$RP" "| S-1 | P0 | PASS |" "| S-1 | P0 | PASS, not saved · backlog W-12 |"; out=$(stage "$RP"); check "$?" 0 "V16 any other text counts with a backlog id"
+has "$out" "PASS 0 · FAIL 1 · CASE-WRONG 1 · EXTERNAL 1 · backlog 2" "V16 as an open row, not as a PASS"
+fresh; edit "$RP" "| S-1 | P0 | PASS |" "| S-1 | P0 | FAIL P2 · backlog W-12 |"; out=$(stage "$RP"); check "$?" 0 "V17 a FAIL may name its backlog id"; has "$out" "FAIL 2 ·" "V17 and stays a FAIL in the counts"
 
 # ---- I ids ----
-fresh; sed -i.bak '/^| S-5 | backlog/d' "$RP"; edit "$RP" "backlog 1" "backlog 0"; fails "I1 a listed case without a row" "1 listed case(s) without a verdict or backlog id: S-5"
-fresh; edit "$RP" "| S-5 | backlog W-12 | not walked |" "| S-5 | backlog W-12 | not walked |\n| S-1 | PASS | again |"; edit "$RP" "PASS 1 ·" "PASS 2 ·"
+fresh; sed -i.bak '/^| S-5 | backlog/d' "$RP"; fails "I1 a listed case without a row" "1 listed case(s) without a verdict or backlog id: S-5"
+fresh; edit "$RP" "| S-5 | backlog W-12 | not walked |" "| S-5 | backlog W-12 | not walked |\n| S-1 | PASS | again |"
 fails "I2 a case with two rows" "the report has more than one row for: S-1"
-fresh; edit "$RP" "| S-5 | backlog W-12 | not walked |" "| S-5 | backlog W-12 | not walked |\n| S-6 | PASS | new |"; edit "$RP" "PASS 1 ·" "PASS 2 ·"
+fresh; edit "$RP" "| S-5 | backlog W-12 | not walked |" "| S-5 | backlog W-12 | not walked |\n| S-6 | PASS | new |"
 fails "I3 an id the case list does not have" "the report has id(s) the case list does not: S-6"
-fresh; edit "$CL" "| S-5 | cancel a booking |" "| S-5 | cancel a booking |\n S-6 | a row without the leading pipe |"; edit "$RP" "CASES: 5" "CASES: 6"
-fails "I4 a listed row without its leading pipe still counts as a case" "1 listed case(s) without a verdict or backlog id: S-6"
-fresh; edit "$CL" "| S-3 | member | pay by card |" "\n| S-3 | member | pay by card |"; sed -i.bak '/^| S-3 /d' "$RP"; edit "$RP" "EXTERNAL 1" "EXTERNAL 0"
-fails "I5 a listed row after a blank line still counts as a case" "1 listed case(s) without a verdict or backlog id: S-3"
+fresh; edit "$RP" "| S-5 | backlog W-12 | not walked |" "| S-5 | backlog W-12 | not walked |\n\n| S-1 | FAIL P1 | walked again |"
+fails "I4 a second row, cut off from its table by a blank line" "the report has row(s) outside a verdict table for: S-1"
+fresh; edit "$RP" "| S-5 | backlog W-12 | not walked |" "Lead note\n| S-5 | backlog W-12 | not walked |"
+fails "I5 a row after a paragraph that ended its table" "the report has row(s) outside a verdict table for: S-5"
 
-# ---- C counts ----
-fresh; sed -i.bak '/^CASES:/d' "$RP"; fails "C1 no CASES line" "the report needs exactly one CASES line"
-fresh; edit "$RP" " · backlog 1" ""; fails "C2 a CASES line that leaves out a count" "the report needs exactly one CASES line"
-fresh; edit "$RP" "CASES: 5" "CASES: 4"; fails "C3 the total differs from the case list" "CASES says 4, the case list has 5"
-fresh; edit "$RP" "PASS 1 ·" "PASS 2 ·"; fails "C4 a count differs from the rows" "CASES says PASS 2, the report has 1 such row(s)"
-
-# ---- X the inputs of the independent review of PR #44 (round 1), as the reviewer gave them ----
+# ---- X the inputs of the independent review of PR #44 (round 1), as the reviewer gave them (their CASES line is gone) ----
 passes() { local out rc; out=$(stage "$RP"); rc=$?; check "$rc" 0 "$1 -> PASS"; [ "$rc" = 0 ] || printf '%s\n' "$out" | sed 's/^/     | /'; }
 mini() { # [<verdict cell>] [<id>]: one listed case TC-1, one report row
-    local cell=${1:-PASS} id=${2:-TC-1} p=0 e=0 w=0 b=0
-    case "$cell" in PASS*) p=1 ;; EXTERNAL*) e=1 ;; CASE-WRONG*) w=1 ;; backlog*) b=1 ;; esac
     config "\"stage_tour_cases\": \"$CL\", "
     printf '| ID | Goal |\n|---|---|\n| TC-1 | test |' > "$CL"
-    printf 'Tour date: %s\nCASES: 1 · PASS %s · FAIL 0 · CASE-WRONG %s · EXTERNAL %s · backlog %s\n\n| ID | Verdict |\n|---|---|\n| %s | %s |' \
-        "$(day 0)" $p $w $e $b "$id" "$cell" > "$RP"
+    printf 'Tour date: %s\n\n| ID | Verdict |\n|---|---|\n| %s | %s |' "$(day 0)" "${2:-TC-1}" "${1:-PASS}" > "$RP"
 }
 bom() { { printf '\357\273\277'; cat "$1"; } > "$1.bom" && mv "$1.bom" "$1"; }
 SECOND='\n\n## Next\n\n| ID | Goal |\n|---|---|\n| TC-2 | test |'

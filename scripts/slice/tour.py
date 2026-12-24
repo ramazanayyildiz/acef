@@ -30,22 +30,26 @@ tour check before a promotion ("stage", owner decision 2026-12-23; step 3c).
   tour.py stage <stage tour report.md> [--repo <dir>] [--config slice-method.json]
       Run before the integration branch goes to main and before a release, never as part of a slice gate. Exit codes as
       above; a FAIL stops the promotion. The case list is a file of its own, slice-method.json "stage_tour_cases" (path
-      from the repo root, default --repo: the git tree of the current directory): every row of every table whose first
-      column is "ID" is a case. In the report every table with the columns "ID" (first) and "Verdict" holds the
-      verdicts; other tables and fenced code do not count. FAIL when:
-        - no case list is configured (also without slice-method.json), its file is missing or lists no case, a row has
-          no id, or an id is there twice; the report is missing or is the case list itself;
+      from the repo root, default --repo: the git tree of the current directory). It holds tables whose first column is
+      "ID", one row per case, and no other line with a "|". In the report every table with the columns "ID" (first) and
+      "Verdict" holds the verdicts; other tables do not count. A table is a header, a separator line with as many cells
+      and the rows directly under it, each starting with "|"; any other line ends it. Fenced code, HTML comments and
+      lines indented by four or more spaces do not count. FAIL when:
+        - no case list is configured (also without slice-method.json), its file is missing or lists no case, a line with
+          a "|" is in no ID table (an indented one too), a row has no id, or an id is there twice; the report is missing
+          or is the case list itself;
         - there is not exactly one "Tour date: YYYY-MM-DD" line (the day of the OLDEST verdict in the report), it is not
           a real day, it lies in the future, or it is more than 7 days ago (STAGE_MAX_AGE_DAYS; no option changes it);
-        - a listed case has no row, a case has two rows, or a row's id is not in the case list;
-        - a verdict is not PASS | FAIL P1..P4 | CASE-WRONG — <decision> | EXTERNAL — <what is left, for whom> |
-          backlog <id>, or its reason is an excuse (no fixture, shared data, not enough time, switch off);
-        - "CASES: <n> · PASS <n> · FAIL <n> · CASE-WRONG <n> · EXTERNAL <n> · backlog <n>" is missing, its total is not
-          the case list's, or a count is not the number of such rows.
+        - a listed case has no row or one outside a verdict table, a case has two rows, or a row's id is not listed;
+        - a verdict is neither PASS nor FAIL P1..P4, alone in its cell, and names no "backlog <id>". That holds for
+          CASE-WRONG and EXTERNAL too: both leave work for a person. The text next to the id is not judged. An id is
+          letters, digits, "-", "_" or "#" with at least one digit, also as a Markdown link.
+      It prints the number of listed cases and of rows per verdict.
 
 Limits: "stage" reads the record. A FAIL P1 is a verdict: whether an open finding stops the promotion stays the
-coordinator's ruling (step 3c). It cannot prove that a verdict came from a real browser, that the date is true, that the
-case list is complete, that a backlog id exists, or that each tester had an own database. "check": this checks the record's structure and bindings. It cannot prove that the exploration was genuine, that the
+coordinator's ruling (step 3c). It cannot prove that the date is true, that the case list is complete, that a verdict
+came from a real browser, that a backlog id exists, or that each tester had an own database.
+"check": this checks the record's structure and bindings. It cannot prove that the exploration was genuine, that the
 persona was the affected one, or that the reviewer's applicability judgement was right; the reviewer owns those.
 A host that renders markdown files as UI narrows routing.docs_paths, or a .md change auto-passes the tree check.
 """
@@ -76,10 +80,11 @@ PLACEHOLDER = re.compile(r"<[^>]*>")
 CARRY = re.compile(r"(?i)^carried forward\b")
 STAGE_MAX_AGE_DAYS = 7
 STAGE_VERDICTS = ("PASS", "FAIL", "CASE-WRONG", "EXTERNAL", "backlog")
-STAGE_VERDICT = re.compile(r"(PASS)|(FAIL) P[1-4]|(CASE-WRONG|EXTERNAL) [—–-] (?P<why>.+)|(backlog) \S*\d\S*", re.I)
-STAGE_COUNTS = re.compile(r"(\d+) · " + " · ".join(rf"{v} (\d+)" for v in STAGE_VERDICTS))
-EXCUSE = re.compile(r"no fixture|shared data|not enough time|switch (?:is )?off|fixture yok|ortak veri|(?:süre|zaman) yetmedi", re.I)
-TABLE_RULE = re.compile(r"^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$")
+STAGE_VERDICT = re.compile(r"(PASS)|(FAIL) P[1-4]|(?:(FAIL|CASE-WRONG|EXTERNAL)\b)?.*"
+                           r"\bbacklog \[?(?=[\w#-]*\d)[\w#-]+(?=[\s\]),.;:]|$).*", re.I)
+TOUR_DATE = re.compile(r"^ {0,3}(?:[-*]\s+)?Tour date:\s*(.*?)\s*$")
+COMMENT = re.compile(r"<!--.*?-->|^ {0,3}<!--.*\Z", re.S | re.M)  # never closed: hides the rest, as Markdown does
+TABLE_RULE = re.compile(r"^ {0,3}\|\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$")
 
 
 def die(msg, code=2):
@@ -345,26 +350,32 @@ def finish(target, fails, notes, report, label="TOUR-CHECK"):
     return 1 if fails else 0
 
 
-def id_rows(lines, column=None):
-    """(id, cell under `column`) of every row of the tables whose first column is "ID" and, when given, that have
-    `column`. A row that lost its leading pipe, or that a blank line cut off from its table, is still a row: a listed
-    case never drops out silently."""
-    rows, col, inside = [], -1, False  # col: the cell to read in the current or last table, -1 when it does not count
+def shown(text):
+    """The lines outside fenced code and HTML comments, without a byte order mark."""
+    return COMMENT.sub("", "\n".join(outside_fences(text.lstrip("\ufeff")))).split("\n")
+
+
+def row_cells(line):
+    row = re.sub(r"^\||(?<!\\)\|$", "", line.strip())
+    return [re.sub(r"[*`]", "", c).strip() for c in re.split(r"(?<!\\)\|", row)]
+
+
+def table_lines(lines):
+    """(header, cells, line) of every line with a "|": header is None in no table, cells is None for a header, a
+    separator or indented code. A table line starts with "|"; every other line ends the table."""
+    head = None
     for line, following in zip(lines, lines[1:] + [""]):
-        if not line.strip() or re.match(r"^ {0,3}#{1,6}\s", line):
-            inside = False
-            continue
-        row = re.sub(r"^\||(?<!\\)\|$", "", line.strip())
-        cells = [c.replace("*", "").strip("` ").strip() for c in re.split(r"(?<!\\)\|", row)]
-        if not inside and "|" in line and TABLE_RULE.match(following):
-            head, inside = [c.lower() for c in cells], True
-            wanted = head.index(column) if column in head else (0 if column is None else -1)
-            col = wanted if head[0] == "id" else -1
-            continue
-        inside = inside or line.lstrip().startswith("|")
-        if inside and col >= 0 and not TABLE_RULE.match(line):
-            rows.append((cells[0], cells[col] if col < len(cells) else ""))
-    return rows
+        cells = row_cells(line)
+        if re.match(r" {4}| {0,3}\t", line):  # indented code
+            head = cells = None
+        elif not re.match(r" {0,3}\|", line):
+            head = None
+        elif head is None and TABLE_RULE.match(following) and len(row_cells(following)) == len(cells):
+            head, cells = [c.lower() for c in cells], None
+        elif TABLE_RULE.match(line):
+            cells = None
+        if "|" in line:
+            yield head, cells, line.strip()
 
 
 def twice(ids):
@@ -393,8 +404,13 @@ def stage_cases(repo, config, report, fails):
     if os.path.exists(report) and os.path.samefile(path, report):
         fails.append("the case list is the report itself; keep the listed cases in a file of their own")
         return []
-    ids = [i for i, _ in id_rows(outside_fences(read(path)))]
-    if not ids:
+    table = [(head and head[0] == "id", cells, line) for head, cells, line in table_lines(shown(read(path)))]
+    loose = [line for listed, _, line in table if not listed]
+    ids = [cells[0] for listed, cells, _ in table if listed and cells]
+    if loose:
+        fails.append(f'case list has {len(loose)} line(s) with a "|" outside an ID table: '
+                     + ", ".join(repr(line[:60]) for line in loose))
+    elif not ids:
         fails.append(f"case list is empty: {listing} has no table row under a first column ID")
     if "" in ids:
         fails.append(f"case list has {ids.count('')} row(s) without an id: {listing}")
@@ -427,46 +443,36 @@ def stage(args):
     cases = stage_cases(repo, args.get("config"), target, fails)
     if not os.path.isfile(target):
         return finish(repo, fails + [f"report missing: {target}"], notes, target, "STAGE-TOUR")
-    lines = outside_fences(read(target))
-    given = {"Tour date": [], "CASES": []}
-    for m in filter(None, map(FIELD.match, lines)):
-        given.get(m.group(1), []).append(m.group(2))
-    fails += stage_date_fails(given["Tour date"])
+    lines = shown(read(target))
+    fails += stage_date_fails([m.group(1) for m in map(TOUR_DATE.match, lines) if m])
     if not cases:  # nothing to compare the verdicts with; the reason is already a FAIL
         return finish(repo, fails, notes, target, "STAGE-TOUR")
 
-    rows = id_rows(lines, "verdict")
+    rows, loose = [], []
+    for head, cells, _ in table_lines(lines):
+        if cells and head and head[0] == "id" and "verdict" in head:
+            rows.append((cells[0], (cells + [""] * len(head))[head.index("verdict")]))
+        elif cells and not head and cells[0] in cases:  # cut off from its table: may contradict a row that counts
+            loose.append(cells[0])
     seen = [i for i, _ in rows]
     tally = dict.fromkeys(STAGE_VERDICTS, 0)
     for cid, cell in rows:
         m = STAGE_VERDICT.fullmatch(cell)
-        if not m or (m.group("why") and blank(m.group("why"))):
-            fails.append(f"{cid} has no valid verdict: {cell!r} (PASS | FAIL P1..P4 | CASE-WRONG — <decision> | "
-                         "EXTERNAL — <what is left> | backlog <id>)")
-            continue
-        if EXCUSE.search(m.group("why") or ""):
-            fails.append(f"{cid} gives an excuse, not a verdict: {cell!r}")
-            continue
-        tally[next(v for v in STAGE_VERDICTS if cell.lower().startswith(v.lower()))] += 1
+        if m:
+            tally[next((g.upper() for g in m.groups() if g), "backlog")] += 1
+        else:
+            fails.append(f"{cid} has no valid verdict: {cell!r} (PASS or FAIL P1..P4 alone; anything else, also "
+                         "CASE-WRONG and EXTERNAL, needs backlog <id>)")
+    if loose:
+        fails.append(f"the report has row(s) outside a verdict table for: {', '.join(loose)}")
     if twice(seen):
         fails.append(f"the report has more than one row for: {', '.join(twice(seen))}")
     unknown = [i for i in dict.fromkeys(seen) if i not in cases]
     if unknown:
         fails.append(f"the report has id(s) the case list does not: {', '.join(unknown)}")
-    missing = [i for i in cases if i not in seen]
+    missing = [i for i in cases if i not in seen + loose]
     if missing:
         fails.append(f"{len(missing)} listed case(s) without a verdict or backlog id: {', '.join(missing)}")
-
-    counts = [m for m in map(STAGE_COUNTS.fullmatch, given["CASES"]) if m]
-    if len(counts) != 1:
-        fails.append("the report needs exactly one CASES line: CASES: <n> · " + " · ".join(f"{v} <n>" for v in STAGE_VERDICTS))
-    else:
-        total, *said = map(int, counts[0].groups())
-        if total != len(cases):
-            fails.append(f"CASES says {total}, the case list has {len(cases)}")
-        for verdict, n in zip(STAGE_VERDICTS, said):
-            if n != tally[verdict]:
-                fails.append(f"CASES says {verdict} {n}, the report has {tally[verdict]} such row(s)")
     notes.append(f"{len(cases)} listed case(s): " + " · ".join(f"{v} {n}" for v, n in tally.items()))
     return finish(repo, fails, notes, target, "STAGE-TOUR")
 
