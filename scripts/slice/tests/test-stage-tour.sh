@@ -182,6 +182,8 @@ fresh; edit "$RP" "| S-5 | backlog W-12 | not walked |" "| S-5 | backlog W-12 | 
 fails "I3 an id the case list does not have" "the report has id(s) the case list does not: S-6"
 fresh; edit "$CL" "| S-5 | cancel a booking |" "| S-5 | cancel a booking |\n S-6 | a row without the leading pipe |"; edit "$RP" "CASES: 5" "CASES: 6"
 fails "I4 a listed row without its leading pipe still counts as a case" "1 listed case(s) without a verdict or backlog id: S-6"
+fresh; edit "$CL" "| S-3 | member | pay by card |" "\n| S-3 | member | pay by card |"; sed -i.bak '/^| S-3 /d' "$RP"; edit "$RP" "EXTERNAL 1" "EXTERNAL 0"
+fails "I5 a listed row after a blank line still counts as a case" "1 listed case(s) without a verdict or backlog id: S-3"
 
 # ---- C counts ----
 fresh; sed -i.bak '/^CASES:/d' "$RP"; fails "C1 no CASES line" "the report needs exactly one CASES line"

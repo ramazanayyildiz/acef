@@ -50,7 +50,7 @@
     {
       "layer": "tests",
       "ref": "scripts/slice/tests/test-stage-tour.sh",
-      "note": "2026-12-24: 197 checks pass; red first (184 failing before the subcommand existed). 23 removals or changes, at least one per FAIL rule, each turn a case red."
+      "note": "2026-12-24: 201 checks pass; red first (184 failing before the subcommand existed). 24 removals or changes, at least one per FAIL rule, each turn a case red."
     },
     {
       "layer": "cli",

@@ -347,20 +347,22 @@ def finish(target, fails, notes, report, label="TOUR-CHECK"):
 
 def id_rows(lines, column=None):
     """(id, cell under `column`) of every row of the tables whose first column is "ID" and, when given, that have
-    `column`. A table ends at a blank line or a heading; a row that lost its leading pipe is still a row."""
-    rows, col = [], None  # col: None outside a table, -1 in a table that does not count, else the cell to read
+    `column`. A row that lost its leading pipe, or that a blank line cut off from its table, is still a row: a listed
+    case never drops out silently."""
+    rows, col, inside = [], -1, False  # col: the cell to read in the current or last table, -1 when it does not count
     for line, following in zip(lines, lines[1:] + [""]):
         if not line.strip() or re.match(r"^ {0,3}#{1,6}\s", line):
-            col = None
+            inside = False
             continue
         row = re.sub(r"^\||(?<!\\)\|$", "", line.strip())
         cells = [c.replace("*", "").strip("` ").strip() for c in re.split(r"(?<!\\)\|", row)]
-        if col is None:
-            if "|" in line and TABLE_RULE.match(following):
-                head = [c.lower() for c in cells]
-                wanted = head.index(column) if column in head else (0 if column is None else -1)
-                col = wanted if head[0] == "id" else -1
-        elif col >= 0 and not TABLE_RULE.match(line):
+        if not inside and "|" in line and TABLE_RULE.match(following):
+            head, inside = [c.lower() for c in cells], True
+            wanted = head.index(column) if column in head else (0 if column is None else -1)
+            col = wanted if head[0] == "id" else -1
+            continue
+        inside = inside or line.lstrip().startswith("|")
+        if inside and col >= 0 and not TABLE_RULE.match(line):
             rows.append((cells[0], cells[col] if col < len(cells) else ""))
     return rows
 
