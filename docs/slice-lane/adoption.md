@@ -59,6 +59,21 @@ synthetic accounts, isolated data and suppression of external effects (mail, SMS
 needs a simulator adapter with native interaction evidence (`Viewports: native: <simulator>`); browser CDP ports and web
 viewport sizes are not prerequisites there.
 
+## Stage tour before a promotion (2026-12-23)
+
+`tour.py stage` arrives with the normal kit update; a host then does three things once:
+
+1. Write the case list, a Markdown file with one table row per case and the id in the first column `ID`, and name it in
+   `slice-method.json` → `"stage_tour_cases": "<path>"`. An update never edits `slice-method.json`.
+2. Give the next stage tour the rules in `templates/slice/user-goal-tour.md` ("Aşama turu"): one throwaway database per
+   tester, a verdict per case, the `Tour date:` and `CASES:` lines.
+3. Call `python3 -I scripts/tour.py stage <report.md>` in the step that merges the integration branch into `main` and in
+   the release step, and stop on any exit code but 0. Do not add it to `gate.commands`: every slice gate would then need a
+   fresh tour. A host with its own gate script calls it from its own promotion script; `route.py` must sit next to
+   `tour.py`.
+
+Until step 1 is done the slice gates run as before and `tour.py stage` answers FAIL.
+
 ## Laravel profile
 
 Reference adapter: `stacks/laravel/` (profile with PHPUnit, PHPStan, `check-module-boundaries.php`, Laravel standards

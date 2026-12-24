@@ -1,0 +1,62 @@
+{
+  "capabilityId": "stage-tour-check",
+  "requestedIntent": "Owner decision 2026-12-23 (Ram, '43a'), after the CRM's Tour 17 left 110 of 581 cases open and nothing stopped: a promotion to main or a release stops while a listed test case has no verdict and no backlog id, and while the stage tour is older than 7 days; one throwaway database per tester goes into the tour's rules.",
+  "status": "wired",
+  "requiredLayers": [
+    "docs",
+    "artifact",
+    "schema",
+    "cli",
+    "installer",
+    "tests"
+  ],
+  "implementedLayers": {
+    "docs": [
+      "method/SLICE_LANE.md",
+      "docs/slice-lane/adoption.md",
+      "CHANGELOG.md"
+    ],
+    "artifact": [
+      "templates/slice/user-goal-tour.md",
+      "docs/slice-lane/examples/slice-method.example.json",
+      "stacks/laravel/examples/slice-method.example.json"
+    ],
+    "schema": [
+      "schemas/slice-method.schema.json"
+    ],
+    "cli": [
+      "scripts/slice/tour.py"
+    ],
+    "installer": [
+      "scripts/install-acef-slice-kit"
+    ],
+    "tests": [
+      "scripts/slice/tests/test-stage-tour.sh",
+      "scripts/slice/tests/test-schema-types.sh",
+      "scripts/test-acef-install-profiles",
+      "scripts/slice/selfcheck.sh"
+    ]
+  },
+  "limitations": [
+    "Wired, not enforced by ACEF: tour.py stage stops a promotion only where the host's promotion or release step calls it. ACEF owns no merge; no hook or validator runs it.",
+    "The case list and the date are the host's claims. The check cannot see a case that is missing from the list, a date that is not the oldest verdict's, or a verdict that did not come from a real browser.",
+    "A backlog id is checked for its form only (it contains a digit); a host's backlog can live in another repository.",
+    "An open FAIL P1 or P2 is a verdict and passes this check; the coordinator rules on findings (step 3c).",
+    "The candidate the tour walked is not compared with the commit that is promoted.",
+    "One throwaway database per tester is a rule in step 3c and the tour template; nothing checks it.",
+    "No host has configured a case list yet."
+  ],
+  "evidence": [
+    {
+      "layer": "tests",
+      "ref": "scripts/slice/tests/test-stage-tour.sh",
+      "note": "2026-12-24: 197 checks pass; red first (184 failing before the subcommand existed). 23 removals or changes, at least one per FAIL rule, each turn a case red."
+    },
+    {
+      "layer": "cli",
+      "ref": "note:tour-18-trial",
+      "note": "2026-12-24: read-only trial on a scratch copy of the CRM's Tour 18 report and its 130-row gap list. The check read 88 PASS, 23 FAIL, 14 CASE-WRONG and 5 EXTERNAL, the report's own totals; it passed after the Tour date and CASES lines and a reason on 19 rows were added."
+    }
+  ],
+  "createdAt": "2026-12-24"
+}

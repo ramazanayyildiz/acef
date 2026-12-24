@@ -247,6 +247,24 @@ backlog -> slice file -> own worktree + port + DB    ->  simplify pass (2b)     
    cannot run the walk (a sandbox or classifier refusal, as CursorPanel recorded), the coordinator runs it with a
    clean-context agent of another model family and records why. Scripted browser suites (6a) do not replace it:
    they prove what was scripted, the stage tour looks for what nobody scripted.
+   **Case list and verdicts** (owner decision 2026-12-23: a tour that stays incomplete stops the promotion). The cases
+   the tour walks stand in a file of the host, written before the tour and apart from its report: a table row per case,
+   its id in the first column `ID` (`slice-method.json` → `stage_tour_cases`). A case no browser can walk is not listed.
+   Every listed case ends in the report with a verdict from a real browser, `PASS`, `FAIL P1`–`P4`,
+   `CASE-WRONG — <decision>` (the product is right by a recorded decision, the case text is old) or
+   `EXTERNAL — <what is left, for whom>` (a step only an outside party's real page can finish), or stays open as
+   `backlog <id>`. "No fixture", "shared data", "the switch is off" and "not enough time" are not verdicts: the tester
+   builds the fixture, turns the switch and goes on.
+   **One throwaway database per tester:** every tester of a stage tour gets an own database, made for this tour and
+   dropped by its exact name afterwards, and is expected to create, change and delete data in it. Two testers never share
+   one, and no tester is told to leave data unchanged because others use it.
+   **The promotion stops:** `scripts/slice/tour.py stage <report.md>` runs before the integration branch is merged into
+   `main` and before a release (step 7). Any exit code but 0 stops it: a listed case without a verdict and backlog id, a
+   report or case list that is missing or does not add up, or a tour older than 7 days. The days count from the report's
+   `Tour date:` line, the day of its oldest verdict; a report that takes over rows of an earlier tour carries that
+   tour's date. The check is not part of a slice gate. A slice merged straight into `main` on the owner's word is not a
+   promotion; in a host without an integration branch the release is. A host that has not configured a case list keeps
+   its normal gates and is stopped here. A `FAIL` is a verdict: the coordinator still rules on open findings as above.
 
 4. **Independent review** in a separate session (`templates/slice/review-brief.md` +
    `templates/slice/review-checklist.md`). Verify the claims, not the report. Re-apply every developer mutation and add
@@ -286,7 +304,8 @@ backlog -> slice file -> own worktree + port + DB    ->  simplify pass (2b)     
 7. **Merge** with `git merge --no-ff`: into `main` only on the owner's word; into owner-approved work branches after
    PASS and a green post-merge run. Post-merge: `gate.sh`, `{{standards_check}}`, affected tests, the project's
    critical set (`slice-method.json` → `critical_postmerge`). The full suite runs only for shared-infrastructure
-   changes and at phase/group close.
+   changes and at phase/group close. Before the integration branch goes to `main`, and before a release,
+   `scripts/slice/tour.py stage <report.md>` must exit 0 (3c).
 8. **Phase/group close**: exploration tour (`templates/slice/exploration-tour.md`) by another model family, as a user,
    personas × 1280/390 (a group that touches no UI records a reasoned browser N/A). A group with an open blocking finding is not closed.
    Slice tours (3b) supply prior evidence and known findings to this tour; they do not replace it.
@@ -294,7 +313,8 @@ backlog -> slice file -> own worktree + port + DB    ->  simplify pass (2b)     
 ## Evidence validity and reuse
 
 These are method and template rules (`documented-only`); no script validates the bindings or grants reuse. The one
-exception is the slice tour report: `scripts/slice/tour.py check` validates its bindings (3b).
+exception is the tour reports: `scripts/slice/tour.py check` validates a slice tour's bindings (3b), `tour.py stage` a
+stage tour's verdicts and age (3c).
 
 - **One record per execution.** Keep the command, expected/actual result, exit status, test count when applicable,
   and raw-log link in one canonical entry in the existing report or evidence directory. Identify its executor/role,
@@ -456,7 +476,9 @@ scripts/slice/review-r2.py           r2 brief from the r1 report, fix diff and s
                                      round-2+ report (FAIL), full-suite run in a review round (WARN)
 scripts/slice/tour.py                slice tour record check ("check"): applicability or confirmed exemption, report
                                      present and bound to the candidate, persona/viewports/coverage, a disposition per
-                                     finding, no open blocker, the review names the report; structure, not exploration
+                                     finding, no open blocker, the review names the report; structure, not exploration.
+                                     "stage", before a promotion or release (3c): every listed case has a verdict or a
+                                     backlog id, the counts add up, the tour is at most 7 days old
 scripts/slice/registry.py            pattern-registry & graduation checks ("check-surface": UI coverage / confirmed
                                      risk acceptance + doNotCopy added-line regex; "check-graduation": closing-note
                                      Kalıp mezunu line verified against registry IDs or safe relative files)
@@ -465,8 +487,8 @@ scripts/slice/ui-copy-hints.py       review hint: new visible strings with a pro
 scripts/slice/selfcheck.sh           the lane's own gate: syntax, templates, core + adapter self-tests, metrics
                                      fixture, and a scan that the core names no stack or source project
 scripts/slice/tests/                 gate (incl. placeholders, zero tests), codex-review, standards-check (incl. regex errors),
-                                     schema types, review-r2 (brief, SCOPE_UP, check), tour (check), selfcheck self-tests +
-                                     metrics fixture
+                                     schema types, review-r2 (brief, SCOPE_UP, check), tour (check), stage-tour (stage),
+                                     selfcheck self-tests + metrics fixture
 schemas/slice-method.schema.json     project declaration (slice-method.json, incl. "stack_profile")
 schemas/stack-profile.schema.json    stack profile (the four required placeholders)
 schemas/slice-interventions.schema.json  intervention log
@@ -519,7 +541,8 @@ In `method/RULE_ENFORCEMENT_MAP.md` terms: the gate, standards ratchet, and modu
 inside the application; the independent reviewer is a **shard** (a fresh session with a brief) and the targeted re-review
 continues that shard; the r2 brief and its scope check are **machinery** the coordinator runs (`review-r2.py`; a host
 can add `review-r2.py check` to its gate commands); so is the slice tour record check (`tour.py check`, before
-acceptance and at closeout; it checks structure, not genuine exploration); the allowed-file list, the "never" list, and the closing note are
+acceptance and at closeout; it checks structure, not genuine exploration) and the stage tour check (`tour.py stage`,
+before a promotion or release; a host makes it a hard stop by calling it in its own promotion step); the allowed-file list, the "never" list, and the closing note are
 **documentation-only** until the planned closing-note gate exists. No ACEF hook or validator enforces this lane.
 
 ## Planned (v0.2) and open (v0.1.2)

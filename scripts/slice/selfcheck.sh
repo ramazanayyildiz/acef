@@ -113,7 +113,10 @@ need templates/slice/review-brief.md 'Tour report: <rapor yolu>' 'Tour exemption
 need templates/slice/review-checklist.md '## G — Dilim turu'
 need templates/slice/review-r2.md 'Tour dispositions: carried forward'
 need templates/slice/user-goal-tour.md '**slice modunda** bulgular dilimin güncel inceleme turuna girer'
-need schemas/slice-method.schema.json '"user_profiles"'
+# Stage tour check (owner decision 2026-12-23, method/SLICE_LANE.md step 3c): verdict per listed case, 7 days, own database
+need method/SLICE_LANE.md '3c. **Stage tour by Codex**' 'scripts/slice/tour.py stage <report.md>' 'One throwaway database per tester' 'older than 7 days' 'must exit 0 (3c)'
+need templates/slice/user-goal-tour.md 'Her test ajanına ayrı, tek kullanımlık veritabanı' 'scripts/slice/tour.py stage <report.md>' 'Tour date: <YYYY-MM-DD' 'CASES: <n> · PASS <n> · FAIL <n> · CASE-WRONG <n> · EXTERNAL <n> · backlog <n>' '| ID | Verdict |'
+need schemas/slice-method.schema.json '"user_profiles"' '"stage_tour_cases"'
 need method/PRODUCT_LANGUAGE.md 'need to know or do something now' 'raw agent notes' 'not real user testing'
 need method/TEST_PIPELINE.md 'Every status assertion on a user-visible runtime path should be paired with a content or negative assertion' 'UI-visible claims cannot close on non-UI evidence alone' 'Adding text to a screen so that a test can find it is a defect'
 
