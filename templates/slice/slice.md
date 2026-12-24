@@ -58,7 +58,7 @@ Listede olmayan dosya değiştirilmez. Geliştirici gerekirse DURUR; koordinatö
 - Belge: `<SLICE-ID>*.md`, `<belge yolu>`
 - DOKUNULMAZ: `<yollar>` (ör. sayaç taban dosyası, ana ağaç, başka depo)
 
-**Doğrulanmamış iddia (koddan önce):** Sonraki adım doğrulanmamış bir kod ya da sağlayıcı iddiasına dayanıyorsa önce onu sına: en küçük deneme, sonucu ya da "sınanamadı: <neden>".
+**Doğrulanmamış iddia (koddan önce):** Sonraki adım doğrulanmamış bir kod ya da sağlayıcı iddiasına dayanıyorsa önce onu sına: <iddia → en küçük deneme → sonuç | "sınanamadı: <neden>" | "böyle bir iddia yok">.
 
 **Kullanım taraması (zorunlu, koddan önce):** değişen her paylaşılan bileşen, sınıf, view/lang/config anahtarı, CSS kuralı, JS fonksiyonu için tüm kullanım yerleri. Paket anahtarı değişiyorsa tüketici depolarda da taranır (`<paket-öneki>`).
 
