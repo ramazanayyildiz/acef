@@ -12,8 +12,8 @@ gets a throwaway database.
 - **`scripts/slice/tour.py stage <report.md>`** is new. Exit 0 passes, 1 stops with one `FAIL: <reason>` line per cause, 2 is
   a usage or config error. `tour.py check` (the slice tour, step 3b) is unchanged.
   - **Case list:** a host file of its own, named by the new `slice-method.json` key `stage_tour_cases`; every row of a table
-    whose first column is `ID` is a case, and any other line with a `|` is a FAIL that names it, so no case drops out
-    silently. A list inside the report was rejected: a dropped case would drop out of both.
+    whose first column is `ID` is a case, and any other line with a `|` is a FAIL that names it. Only rows in fenced code
+    or an HTML comment are left out without a message, also when the fence or comment is never closed. A list inside the report was rejected: a dropped case would drop out of both.
   - **Verdicts:** `PASS` and `FAIL P1`–`P4` stand alone; everything else, also `CASE-WRONG` and `EXTERNAL`, needs a
     `backlog <id>` in the same cell, because both leave work for a person. A list of refused excuses was rejected in
     review round 1: other wordings of the same excuse passed. The command prints the counts; the report states none.
