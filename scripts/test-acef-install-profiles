@@ -2,6 +2,7 @@
 // Install profiles, deterministic installation record, remembered selection, Slice lane kit (owner decision 2026-10-25).
 const assert = require("node:assert/strict");
 const cp = require("node:child_process");
+const crypto = require("node:crypto");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -64,6 +65,19 @@ const recordText = (repo) => fs.readFileSync(path.join(repo, "docs", "ai", "ACEF
   // 4. host-edited ACEF file is kept and reported
   assert.equal(fs.readFileSync(edited, "utf8"), "host edit\n");
   assert.match(out, /KEPT_HOST_EDIT docs\/slices\/_templates\/slice\.md/);
+  // the installed kit carries the stage tour check (2026-12-23): an old ACEF copy is replaced by the normal update, and
+  // the installed copy stops a promotion when the host has no case list
+  const tour = path.join(repo, "scripts/tour.py");
+  const recordPath = path.join(repo, "docs", "ai", "ACEF_INSTALLATION.json");
+  const oldKit = record(repo);
+  fs.writeFileSync(tour, "# older ACEF copy\n");
+  oldKit.components.sliceKit.files["scripts/tour.py"] = crypto.createHash("sha256").update("# older ACEF copy\n").digest("hex");
+  fs.writeFileSync(recordPath, `${JSON.stringify(oldKit, null, 2)}\n`);
+  run("update-acef-installation", ["--repo", repo]);
+  assert.equal(fs.readFileSync(tour, "utf8"), fs.readFileSync(path.join(root, "scripts/slice/tour.py"), "utf8"));
+  const stage = cp.spawnSync("python3", ["-I", tour, "stage", "report.md"], { cwd: repo, encoding: "utf8" });
+  assert.equal(stage.status, 1, stage.stdout + stage.stderr);
+  assert.match(stage.stdout, /^FAIL: case list missing: docs\/slices\/stage-tour-cases\.md$/m);
   // host config is never overwritten
   fs.writeFileSync(path.join(repo, "slice-method.json"), "{\"project\":\"mine\"}\n");
   run("update-acef-installation", ["--repo", repo]);
@@ -214,6 +228,8 @@ for (const shape of [null, false, {}]) {
   main.profile = "full";
   fs.writeFileSync(path.join(repo, "docs/ai/ACEF_INSTALLATION.json"), `${JSON.stringify(main, null, 2)}\n`);
   for (const rel of GUARD) fs.rmSync(path.join(wt, rel));
+  // An update refuses uncommitted changes (scripts/test-acef-update-guards), so both hosts commit their choice first.
+  for (const checkout of [repo, wt]) git(checkout, ["commit", "-qam", "profile choice"]);
   const out = run("update-acef-installation", ["--repo", repo, "--all-worktrees"]);
   assert.equal((out.match(/no recorded profile; BMAD guard files are absent/g) || []).length, 1, "only the profile-less worktree warns");
   for (const rel of GUARD) assert.ok(exists(repo, rel), `recorded full worktree keeps ${rel}`);

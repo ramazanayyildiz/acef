@@ -8,6 +8,69 @@
   - Measured on 430 unusualspace-crm merges since 2026-11-16 (1,892 changed test files): 17 warnings before, 3 after. A second reader who had not seen the first verdict found 1 of the 17 real; that one is still reported, with two false ones (a `return` inside a loop, and one `self-assert`). None of the skipped-file cases occurred in that range, so only the new tests cover them.
   - 15 January 2027 is the day to read the measurement and decide per rule: block, keep warning or drop (`method/control-dosing.json`, `method/SLICE_LANE.md`). Nothing changes by itself on that date.
 
+## Unreleased — 2026-12-23 (updater)
+
+- **`update-acef-installation` protects the host's checkout and its choices** (owner decision 6, Ram, 2026-12-23; ACEF-D-2026-12-23-05).
+  - It refuses a checkout with uncommitted or untracked changes, or with a detached HEAD, before anything is written. With `--all-worktrees` such a checkout is skipped and named (`SKIPPED_WORKTREE`), the others are updated, and the command fails when none is left. A linked worktree whose folder was deleted is skipped too instead of being created again. A repository without any commit is still allowed. Why: an update left 50 uncommitted files in each of two detached CursorPanel gate checkouts and stopped a landing (cursorpanel-119, 120).
+  - It does not bring back a skill, template or slice script the host removed. A file in the committed record's install hashes that the committed tree no longer has goes to `components.<name>.declined` in `docs/ai/ACEF_INSTALLATION.json`; taking it off that list installs it again. This also holds with an explicit `--profile`, after an update with a smaller profile, through a linked skills folder inside the repository, and for a file ACEF adds to a skill the host removed. Ignored paths, uncommitted deletions and everything under `.acef` are still restored. Why: CRM dropped the same 39 files after every update (unusualspace-crm-827); its record needs no edit, the next update recognises them. Limit: a record without install hashes (`components.<name>.files`) cannot show a removal, so there the files come back once more. Commit an update with `git add -A`: a new kit file left out of the commit counts as removed in every other checkout.
+  - It prints the CHANGELOG headings the host has not read (`acef-version-check --to HEAD`, new option) up to the ACEF commit being installed, before it moves the version stamp. Why: updating first hid them (unusualspace-crm-831).
+  - Hosts: commit or stash before an update, and run it on a branch. `scripts/test-acef-update-guards` covers the three rules.
+
+## Unreleased — 2026-12-23 (slice templates)
+
+- **Test an unverified claim before building on it** (owner decision 2, Ram, 2026-12-23; ACEF-D-2026-12-23-02). Why: four log entries, 220 minutes, for work built on a wrong claim about code or a provider (unusualspace-crm-325, pilanerv2-158, pilanerv2-178, unusualspace-crm-19). The existing "unverifiable claims" part of the dev report is filled in only after the work.
+  - `templates/slice/slice.md` and `templates/slice/review-r2.md`: a step that rests on an unverified code or provider claim tests that claim first.
+  - `templates/slice/review-checklist.md`, new row A8: was the real provider path tried in the provider's test environment? Only when that environment and its key exist and the project owner allowed it; never a real payment or message. The answer goes into the review report, not into a new evidence file (R-7); a missing provider, test environment, key or permission is written as "uygulanmaz", a path that could have been tried but was not as "denenmedi: <reason>".
+  - `method/SLICE_LANE.md` step 5: a fix after a REVISE that rests on such a claim tests it first too.
+  - Native work has no slice file or checklist, so neither line applies to it. `scripts/slice/selfcheck.sh` checks that these lines stay.
+
+## Unreleased — 2026-12-23 (models)
+
+- **GPT-6.2 Sol is the default OpenAI model, and exact model ids live in one place** (owner decisions 3 and 4B, Ram, 2026-12-23; ACEF-D-2026-12-23-03). Why: main still named 6.1 in the policy, the guide, `AGENTS.md` and an example, so a model change meant editing each of them. Replaces PR #37, which conflicted with main and was about 750 lines.
+  - `method/model-routing-policy-v1.json`: new `providers.<id>.families` map (`sol`, `sol-previous`, `astra`, `terra`, `sonnet`); every OpenAI class moves to `gpt-6.2-sol`; `policyId` → `role-models-2026-12-23`. Astra, Terra and Sonnet keep their ids. The schema and `validateModelRoutingPolicy` accept and check the map; it does not resolve a role.
+  - `method/model-review-floors-v1.json`: `modelRank` is `gpt-6.1-sol` < `gpt-6.2-sol` < `gpt-6-astra`. The OpenAI floors stay on `gpt-6.1-sol`.
+  - `method/MODEL_CHOICE.md`: names families only; new section "Empty review": a sol review that ends normally without reviewing anything (no report, or a report with 0 reasoning tokens and no command run) is repeated once on `sol-previous`, and the outcome is logged. An admitted run uses `sol-previous` for this only when it reviews one story and has no saved sol record of the role, because the override holds for every review of that role until the run closes; any other admitted run repeats once on sol. Why: about 14 of 20 B2Press reviews on 6.2 came back empty on 2026-12-20 (b2press-863); there is no comparison with 6.1 yet.
+  - `scripts/test-acef-model-routing` fails when `AGENTS.md`, `README.md`, a method page, a template, a skill, a Slice lane doc or a stack example names an exact id.
+  - Hosts: an untouched `.acef/model-routing-policy.json` moves to 6.2 on the next update, unless the ACEF commit in its installation record is unknown to the ACEF checkout or not in its history (then every existing value counts as the host's and stays); a host that changed a value keeps it, and one pinned to 6.1 stays valid. An active run whose stored override puts a review role on `gpt-6.1-sol` needs `--routing-role-model-exemption`, because 6.1 is now below the policy's model. Close admitted runs before the update: saved actors of an open run that ran on 6.1 are checked against 6.2 afterwards. `review.codex_model` in a host's `slice-method.json` is not touched.
+  - Tests that stand for "the shipped default" (seven files) now name 6.2.
+  - Not taken over from PR #37: the `acef-model` command, the newer-model notice in `acef-version-check` and the separate id scan script.
+
+## Unreleased — A stage tour that is incomplete or old stops the promotion (2026-12-24)
+
+Why: the stage tour (`method/SLICE_LANE.md` step 3c) was only a written rule. The CRM's Tour 17 (16 December 2026) left
+110 of 581 cases open: four testers shared one database and were told not to change shared data. The open rows stood in
+the report, got no backlog row, and nothing stopped (`acef-note` unusualspace-crm-1596 and -1597). Ram asked on
+2026-12-23 why the browser tours always stay incomplete and approved three things the same day ("43a"): the promotion
+stops while a listed case has no verdict and no backlog id; it stops while the tour is older than 7 days; every tester
+gets a throwaway database.
+
+- **`scripts/slice/tour.py stage <report.md>`** is new. Exit 0 passes, 1 stops with one `FAIL: <reason>` line per cause, 2 is
+  a usage or config error. `tour.py check` (the slice tour, step 3b) is unchanged.
+  - **Case list:** a host file of its own, named by the new `slice-method.json` key `stage_tour_cases`; every row of a
+    table whose first column is `ID` is a case, and any other line with a `|` is a FAIL that names it. Only rows in
+    fenced code or an HTML comment are left out without a message, also when the fence or comment is never closed. A
+    list inside the report was rejected: a dropped case would drop out of both.
+  - **Verdicts:** `PASS` and `FAIL P1`–`P4` stand alone; everything else, also `CASE-WRONG` and `EXTERNAL`, needs a
+    `backlog <id>` in the same cell, because both leave work for a person. A list of refused excuses was rejected in
+    review round 1: other wordings of the same excuse passed. The command prints the counts; the report states none.
+  - **Promotion or release:** the merge of the integration branch into `main`, and a release (step 7). It is a command of
+    its own. A `gate.sh` option or a `gate.commands` entry was rejected: hosts with their own gate script would not get
+    it, and an entry runs on slice gates too.
+  - **7 days:** counted from the report's `Tour date: YYYY-MM-DD` line, the day of its oldest verdict. The file time and
+    the commit date were rejected: a checkout or a later edit makes an old tour look new. Day 7 passes, day 8 stops.
+  - It also stops on a missing report, a missing or empty case list, a duplicate or unknown id, a verdict row cut off
+    from its table, and a date that is unreadable or in the future.
+- **Rules:** step 3c and `templates/slice/user-goal-tour.md` ("Aşama turu") name the verdicts, the one throwaway database
+  per tester, the `Tour date:` line and what the check does not see. The database rule is text; the check does not read it.
+- **Hosts that update:** `tour.py` and the template arrive with the normal update in hosts that installed the slice kit;
+  a host with a hand copy re-copies `tour.py` (`acef-version-check` reports the difference for hosts with an own
+  `slice-gate.sh`). Slice gates do not change, also without a case list. `tour.py stage` answers FAIL until the host adds `stage_tour_cases`, and it stops a promotion
+  only where the host's promotion step calls it (`docs/slice-lane/adoption.md`, "Stage tour before a promotion").
+- **Tests:** `scripts/slice/tests/test-stage-tour.sh` (red first; each FAIL rule removed once turns a case red),
+  `test-schema-types.sh`, `scripts/test-acef-install-profiles` (an older installed `tour.py` is replaced by the update).
+- **Not changed:** an open P1 or P2 finding is a verdict here; the coordinator still rules on it. Taking a gate's test
+  scope from the route check is not part of this change.
+
 ## Unreleased — 2026-12-21
 
 - Fixed 4 conformance false-green bugs in `scripts/acef-process-validator` and `claude-plugins/acef-bmad-guard/hooks/acef-bmad-hard-wall.mjs`:

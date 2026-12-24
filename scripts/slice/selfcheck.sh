@@ -89,6 +89,13 @@ need method/SLICE_LANE.md 'scripts/slice/review-r2.py brief' 'Reviewers do not r
 need templates/slice/closing-note.md 'Review scope:'
 need templates/slice/slice.md 'Yarış testleri' 'Review scope (r2+)'
 need templates/slice/closing-note.md 'Süre-geliştirme-dk:' 'Süre-inceleme-dk:' 'REVISE-turu:' 'Kaçan-hata:' 'Etiket adayı:'
+# Unverified claims are tested before work builds on them (owner decision 2026-12-23)
+for f in templates/slice/slice.md templates/slice/review-r2.md; do
+    need "$f" 'Sonraki adım doğrulanmamış bir kod ya da sağlayıcı iddiasına dayanıyorsa önce onu sına'
+done
+need templates/slice/review-checklist.md '| A8 |' 'gerçek sağlayıcı yolu (test ortamı) denendi mi' 'gerçek ödeme ya da mesaj gönderilmez' 'yeni kanıt dosyası açılmaz' 'Koşullardan biri yoksa "uygulanmaz: <dış sağlayıcı' '"denenmedi: <neden>"'
+need method/SLICE_LANE.md 'a fix that rests on an unverified code or provider claim tests that'
+if grep -q 'A8-' templates/slice/review-checklist.md; then fail "row A8 names an evidence file that method/control-dosing.json sliceEvidence does not list"; else pass "row A8 names no evidence file"; fi
 need templates/slice/invariants-skeleton.md '**Kural**' '**Kaynak**' '**Nasıl sınanır**' '**Sabitleyen testler**' 'I<n>'
 need templates/slice/locks.md '<SLICE-ID>'
 need templates/slice/module-CLAUDE.md '<Modül>' '## Hard rules' '## Error codes' '{{boundary_check}}'
@@ -113,7 +120,10 @@ need templates/slice/review-brief.md 'Tour report: <rapor yolu>' 'Tour exemption
 need templates/slice/review-checklist.md '## G — Dilim turu'
 need templates/slice/review-r2.md 'Tour dispositions: carried forward'
 need templates/slice/user-goal-tour.md '**slice modunda** bulgular dilimin güncel inceleme turuna girer'
-need schemas/slice-method.schema.json '"user_profiles"'
+# Stage tour check (owner decision 2026-12-23, method/SLICE_LANE.md step 3c): verdict per listed case, 7 days, own database
+need method/SLICE_LANE.md '3c. **Stage tour by Codex**' 'scripts/slice/tour.py stage <report.md>' 'One throwaway database per tester' 'older than 7 days' 'What the check does not see' 'must exit 0 (3c)'
+need templates/slice/user-goal-tour.md 'Her test ajanına ayrı, tek kullanımlık veritabanı' 'scripts/slice/tour.py stage <report.md>' 'Tour date: <YYYY-MM-DD' 'EXTERNAL — <kalan adım, kim yapacak> · backlog <id>' '| ID | Verdict |'
+need schemas/slice-method.schema.json '"user_profiles"' '"stage_tour_cases"'
 need method/PRODUCT_LANGUAGE.md 'need to know or do something now' 'raw agent notes' 'not real user testing'
 need method/TEST_PIPELINE.md 'Every status assertion on a user-visible runtime path should be paired with a content or negative assertion' 'UI-visible claims cannot close on non-UI evidence alone' 'Adding text to a screen so that a test can find it is a defect'
 
@@ -135,7 +145,7 @@ need templates/slice/closing-note.md 'ACEF-gözlem:'
 need templates/slice/closing-note.md 'Dedektör:'
 need templates/slice/dev-report.md 'ACEF-gözlem:'
 # Model choice (owner decision 2026-10-27, method/MODEL_CHOICE.md): one class table for Claude and Codex, effort, waiting
-need method/MODEL_CHOICE.md '| critical |' '| mechanical |' '| light |' 'gpt-6.1-terra' '## Effort' '## Waiting' 'acef-note add'
+need method/MODEL_CHOICE.md '| critical |' '| mechanical |' '| light |' 'terra' '## Empty review' '## Effort' '## Waiting' 'acef-note add'
 need method/MODEL_CHOICE.md 'roleModels' '--routing-role-model' 'Cost note: review roles only'
 need templates/slice/intake-card.md 'Model: <sınıf> → <model> (MODEL_CHOICE.md)' 'Effort:'
 need templates/slice/review-brief.md 'Model: <sınıf> → <model> (MODEL_CHOICE.md)' 'Effort:'

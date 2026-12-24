@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""acef-version-check --repo <path>: is this host's ACEF installation behind the ACEF checkout?
+"""acef-version-check --repo <path> [--to <rev>]: is this host's ACEF installation behind the ACEF checkout?
 
 Reads the source commit recorded in <repo>/docs/ai/ACEF_INSTALLATION.json and compares it with the ACEF checkout this
-script lives in (its origin/main when available, else HEAD). Cheap enough for session start:
+script lives in (--to, else its origin/main when available, else HEAD). Cheap enough for session start:
   exit 0  "ACEF current <sha>"                      nothing to read
   exit 1  "ACEF behind by N commits" + the CHANGELOG headings added since the installed commit; read those, then
           update with scripts/update-acef-installation --repo <path> through the host's own process
@@ -68,7 +68,7 @@ def recorded_commit(record: dict) -> str:
 
 def main():
     args = sys.argv[1:]
-    if len(args) != 2 or args[0] not in ("--repo", "--target"):
+    if len(args) not in (2, 4) or args[0] not in ("--repo", "--target") or args[2:3] not in ([], ["--to"]):
         print(__doc__.strip())
         sys.exit(2)
     repo_path = Path(args[1]).expanduser()
@@ -78,8 +78,11 @@ def main():
         sys.exit(2)
     drift_warnings = check_custom_gate_drift(repo_path)
     installed = recorded_commit(json.loads(record_path.read_text()))
-    target = "origin/main" if git("rev-parse", "--verify", "-q", "origin/main") else "HEAD"
-    head = git("rev-parse", "--short=9", target)
+    target = args[3] if args[2:] else "origin/main" if git("rev-parse", "--verify", "-q", "origin/main") else "HEAD"
+    head = git("rev-parse", "--verify", "-q", "--short=9", target + "^{commit}")
+    if not head:
+        print(f"unknown revision {target} in the ACEF checkout {ACEF}")
+        sys.exit(2)
     if not installed or not git("rev-parse", "--verify", "-q", installed + "^{commit}"):
         print(f"installed commit {installed or '?'} is unknown to the ACEF checkout {ACEF} ({target} {head})")
         for w in drift_warnings:

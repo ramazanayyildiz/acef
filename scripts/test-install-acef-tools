@@ -127,7 +127,7 @@ try {
   const installedRouting = JSON.parse(fs.readFileSync(modelRoutingManifest, "utf8"));
   if (installedRouting.schema !== "acef.model-routing-policy.v1"
     || installedRouting.roles?.["code-review"]?.reasoningTier !== "medium"
-    || installedRouting.providers?.openai?.models?.["semantic-standard"] !== "gpt-6.1-sol") {
+    || installedRouting.providers?.openai?.models?.["semantic-standard"] !== "gpt-6.2-sol") {
     throw new Error("installed model routing policy lost calibrated provider-neutral role mapping");
   }
   const installedDosing = JSON.parse(fs.readFileSync(controlDosingManifest, "utf8"));
@@ -360,6 +360,12 @@ try {
   }
   const workflowOutput = run(workflowValidate, ["--repo", tmp, "--workflow", ".acef/workflows/lightweight-review.yaml"]);
   if (!workflowOutput.includes("PASS workflow lightweight-review:")) throw new Error("installed workflow validator did not validate installed workflow");
+  // An update refuses uncommitted changes (scripts/test-acef-update-guards): the host commits before each one.
+  const commitHost = () => {
+    run("git", ["add", "-A"], { cwd: tmp });
+    run("git", ["commit", "--no-verify", "--allow-empty", "-qm", "host state before the update"], { cwd: tmp });
+  };
+  commitHost();
   run(updater, ["--repo", tmp, "--review-lenses"]);
   if (!fs.existsSync(path.join(tmp, ".acef", "hooks", "acef-bmad-hard-wall.mjs"))) throw new Error("installed updater did not refresh guard hook");
   if (!fs.existsSync(path.join(tmp, ".codex", "skills", "acef", "SKILL.md"))) throw new Error("installed updater did not refresh Codex skills");
@@ -369,6 +375,7 @@ try {
   if (!refreshedInstallation.updateCommand.endsWith(" --review-lenses")) {
     throw new Error(`installation updateCommand did not preserve review-lenses: ${refreshedInstallation.updateCommand}`);
   }
+  commitHost();
   run("git", ["worktree", "add", "-q", "-b", `acef-install-linked-${process.pid}`, linkedWorktree, "HEAD"], { cwd: tmp });
   const allWorktreeOutput = run(updater, ["--repo", tmp, "--all-worktrees", "--review-lenses", "--all-core"]);
   if (!allWorktreeOutput.includes(`UPDATED_WORKTREE ${fs.realpathSync(tmp)}`)
@@ -386,6 +393,7 @@ try {
       }
     }
   }
+  commitHost();
   run(updater, ["--repo", tmp, "--review-lenses", "--all-core"]);
   const singleTargetInstallation = JSON.parse(fs.readFileSync(installationManifest, "utf8"));
   if (singleTargetInstallation.updateCommand.includes("--all-worktrees")

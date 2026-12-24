@@ -15,6 +15,8 @@ Güncel main `<sha>` / merge-base `<sha>`; test/standart/config, bağımlılık,
 
 ## Kontroller
 
+Sonraki adım doğrulanmamış bir kod ya da sağlayıcı iddiasına dayanıyorsa önce onu sına.
+
 1. **Diff kapsamı:** `git diff <önceki-sha> <yeni-sha> --stat` → <n> dosya; izinli liste dışı: <yok / liste>.
 2. **Her bulgu:**
 

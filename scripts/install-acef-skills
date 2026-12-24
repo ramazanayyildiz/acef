@@ -172,7 +172,7 @@ for (const skill of skills) {
 }
 
 const skillsDirs = {};
-const writer = createOwnedFileWriter(opts.repo, repoRoot, "skills");
+const writer = createOwnedFileWriter(opts.repo, repoRoot, "skills", { hostMayDecline: true });
 for (const tool of tools) {
   const relativeBase = opts.skillsDir ? opts.skillsDir : path.join(...toolSkillDirs[tool]);
   if (path.isAbsolute(relativeBase) || relativeBase.split(/[\\/]/).includes("..")) {
@@ -188,7 +188,7 @@ for (const tool of tools) {
     installOpenCodeCommands(opts.repo, skills, writer);
   }
 }
-const { files } = writer.finish("install-acef-skills");
+const { files, declined } = writer.finish("install-acef-skills");
 console.log(`Updated ACEF installation manifest: ${writeInstallationManifest(opts.repo, repoRoot, "skills", {
   tools,
   skills,
@@ -196,4 +196,5 @@ console.log(`Updated ACEF installation manifest: ${writeInstallationManifest(opt
   reviewLenses: opts.reviewLenses,
   allCore: opts.allCore,
   files,
+  ...(declined.length ? { declined } : {}),
 }, opts.profile || null)}`);
