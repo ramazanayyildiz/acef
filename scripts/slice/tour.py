@@ -43,7 +43,7 @@ tour check before a promotion ("stage", owner decision 2026-12-23; step 3c).
         - a listed case has no row or one outside a verdict table, a case has two rows, or a row's id is not listed;
         - a verdict is neither PASS nor FAIL P1..P4, alone in its cell, and names no "backlog <id>". That holds for
           CASE-WRONG and EXTERNAL too: both leave work for a person. The text next to the id is not judged. An id is
-          letters, digits, "-", "_" or "#" with at least one digit, also as a Markdown link.
+          letters, digits, "-", "_", "#" or "." with at least one digit, also as a Markdown link.
       It prints the number of listed cases and of rows per verdict.
 
 Limits: "stage" reads the record. A FAIL P1 is a verdict: whether an open finding stops the promotion stays the
@@ -81,9 +81,12 @@ CARRY = re.compile(r"(?i)^carried forward\b")
 STAGE_MAX_AGE_DAYS = 7
 STAGE_VERDICTS = ("PASS", "FAIL", "CASE-WRONG", "EXTERNAL", "backlog")
 STAGE_VERDICT = re.compile(r"(PASS)|(FAIL) P[1-4]|(?:(FAIL|CASE-WRONG|EXTERNAL)\b)?.*"
-                           r"\bbacklog \[?(?=[\w#-]*\d)[\w#-]+(?=[\s\]),.;:]|$).*", re.I)
+                           r"\bbacklog[ \t]+\[?(?=[\w#.-]*\d)[\w#.-]+(?=[\s\]),;:]|$).*", re.I)
 TOUR_DATE = re.compile(r"^ {0,3}(?:[-*]\s+)?Tour date:\s*(.*?)\s*$")
-COMMENT = re.compile(r"<!--.*?-->|^ {0,3}<!--.*\Z", re.S | re.M)  # never closed: hides the rest, as Markdown does
+# Comments and fences (rules of outside_fences) in one pass, whichever opens first; never closed: hides the rest
+HIDDEN = re.compile(r"<!--.*?-->|^ {0,3}<!--(?!.*-->).*\Z"
+                    r"|^ {0,3}(?P<fence>(?P<c>[`~])(?P=c){2,})(?!(?<=`)[^\n]*`)[^\n]*$"
+                    r"(?:.*?^ {0,3}(?P=fence)(?P=c)*[ \t]*$\n?|.*\Z)", re.S | re.M)
 TABLE_RULE = re.compile(r"^ {0,3}\|\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$")
 
 
@@ -352,7 +355,7 @@ def finish(target, fails, notes, report, label="TOUR-CHECK"):
 
 def shown(text):
     """The lines outside fenced code and HTML comments, without a byte order mark."""
-    return COMMENT.sub("", "\n".join(outside_fences(text.lstrip("\ufeff")))).split("\n")
+    return HIDDEN.sub("", text.lstrip("\ufeff")).split("\n")
 
 
 def row_cells(line):

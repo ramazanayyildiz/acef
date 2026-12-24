@@ -228,6 +228,8 @@ mini; printf "\n\n<!--\n$FENCE\n-->$SECOND" >> "$CL"; fails "X15 a listed case a
 mini; printf "\n\n  <!-- note -->$SECOND" >> "$CL"; fails "X16 a listed case after a closed comment indented by two spaces" "1 listed case(s) without a verdict or backlog id: TC-2"
 mini; printf "\n\n$FENCE\n<!--\n$FENCE$SECOND" >> "$CL"; fails "X17 a listed case after a comment marker in a closed fence" "1 listed case(s) without a verdict or backlog id: TC-2"
 mini; printf "\n\n<!-- note$SECOND" >> "$CL"; passes "X18 a comment that is never closed hides the rest (known limit)"
+mini; printf "\n\n$FENCE$SECOND" >> "$CL"; passes "X19 a fence that is never closed hides the rest (known limit)"
+mini; printf "\n\n$FENCE\`\n$FENCE$SECOND\n$FENCE\`" >> "$CL"; passes "X20 a shorter fence marker does not close a fence"
 
 # ---- U usage ----
 stage >/dev/null; check "$?" 2 "U1 no report argument -> 2"

@@ -40,7 +40,7 @@
   "limitations": [
     "Wired, not enforced by ACEF: tour.py stage stops a promotion only where the host's promotion or release step calls it. ACEF owns no merge; no hook or validator runs it.",
     "The case list and the date are the host's claims. The check cannot see a case that is missing from the list, a date that is not the oldest verdict's, or a verdict that did not come from a real browser.",
-    "A backlog id is checked for its form only (letters, digits, -, _ or #, with a digit); whether it exists is not looked up, a host's backlog can live in another repository.",
+    "A backlog id is checked for its form only (letters, digits, -, _, # or a dot, with a digit); whether it exists is not looked up, a host's backlog can live in another repository.",
     "The text next to a backlog id is not judged: any verdict but PASS and FAIL P1..P4 passes with an id. The printed counts show how many rows are open that way.",
     "In the case list, rows inside fenced code or an HTML comment are not cases and are not reported; a comment or fence that is never closed hides the rest of the file.",
     "The files arrive by the normal update only in hosts with a sliceKit record; other hosts copy tour.py by hand.",
