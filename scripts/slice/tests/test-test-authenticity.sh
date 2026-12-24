@@ -518,6 +518,83 @@ const helper = {
 }
 throw new Error('always');
 JS
+catch_case "javascript without semicolons" js "" <<'JS'
+it('refuses', async () => {
+  const page = await open()
+  try { await page.act() } catch (e) { expect(e.code).toBe(1); return; }
+  throw new Error('not refused')
+})
+JS
+catch_case "a throw in the code under test is no assertion" php "" <<'PHP'
+function test_rethrown() {
+    try { Outcome::at(static fn (): never => throw $thrown); } catch (\Throwable $e) { $this->assertSame($thrown, $e); return; }
+    $this->fail('the call threw');
+}
+PHP
+catch_case "the try returns when nothing is thrown" js 3 <<'JS'
+it('refuses', async () => {
+  try { return await act(); } catch (e) { expect(e).toBeInstanceOf(E); return; }
+  throw new Error('not refused');
+});
+JS
+catch_case "the try goes on to the next round when nothing is thrown" php 4 <<'PHP'
+function test_rounds() {
+    foreach ($calls as $call) {
+        try { $call(); continue; } catch (DomainException $e) { $this->assertSame('no', $e->getMessage()); continue; }
+        $this->fail('never reached');
+    }
+}
+PHP
+catch_case "an assertion in the try that the catch accepts" php 3 <<'PHP'
+function test_weak_check() {
+    try { $this->assertNull($act()); } catch (\Exception $e) { $this->assertNotNull($e); return; }
+    $this->fail('not refused');
+}
+PHP
+catch_case "an assertion in a javascript try" ts 3 <<'JS'
+it('refuses', async () => {
+  try { expect(await act()).toBeNull(); } catch (e) { expect(e).toBeDefined(); return; }
+  throw new Error('not refused');
+});
+JS
+catch_case "an outer catch that checks but does not throw again" ts 4 <<'JS'
+it('refuses', async () => {
+  try {
+    try { await act(); } catch (e) { expect(e.code).toBe(1); return; }
+    expect.fail('not refused');
+  } catch (err) { expect(err).toBeDefined(); }
+});
+JS
+catch_case "an outer catch around a callback and a switch" ts 5 <<'JS'
+it('refuses', async () => {
+  try {
+    await test.step('s', async () => { switch (kind) { case 1:
+      try { await act(); } catch (e) { expect(e.code).toBe(1); return; }
+      expect.fail('not refused');
+    } });
+  } catch {}
+});
+JS
+catch_case "a loop without braces" js 3 <<'JS'
+it('refuses', async () => {
+  for (const bad of inputs) try { await act(bad); } catch (e) { expect(e.code).toBe(1); return; }
+  expect.fail('every input must be refused');
+});
+JS
+catch_case "an outer catch that throws again" php "" <<'PHP'
+function test_rethrow() {
+    try {
+        try { $act(); } catch (DomainException $e) { return; }
+        $this->fail('not refused');
+    } catch (\Throwable $e) { $this->cleanUp(); throw $e; }
+}
+PHP
+catch_case "a named exception under an Exception or Error folder" php "" <<'PHP'
+function test_qualified() {
+    try { $act(); } catch (\GuzzleHttp\Exception\ClientException | \App\Error\Declined $e) { return; }
+    $this->fail('not refused');
+}
+PHP
 catch_case "a finally that returns hides the fail" php 3 <<'PHP'
 function test_finally() {
     try { $act(); } catch (DomainException $e) { return; } finally { return; }
