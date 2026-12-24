@@ -1,5 +1,13 @@
 # ACEF Changelog
 
+## Unreleased — 2026-12-23 (fake-green scanner)
+
+- **`scripts/slice/test-authenticity.py` reads every changed test file and stops warning about expected failures** (owner decision 5, Ram, 2026-12-23; ACEF-D-2026-12-23-04). It still only warns.
+  - `silent-catch` no longer reports "catch, return; otherwise fail": the first thing that runs after the catch is an unconditional `fail(...)` or `throw new ...`, so the test is red when nothing was thrown. It still reports a catch with no such failure, a failure behind a condition, and a catch-all (`Throwable`, `Exception`, `Error`, any JavaScript catch) that checks nothing about what it caught.
+  - It reads files marked `-diff`, renamed tests (only their new lines), names git quotes, and `--repo` pointing at a subfolder. Added lines starting with `++`, a missing newline at the end of a file, a form feed and `diff.interHunkContext` no longer hide lines or shift their numbers. The summary counts only files that were read and names the rest (unusualspace-crm-1593, unusualspace-crm-1594).
+  - Measured on 430 unusualspace-crm merges since 2026-11-16 (1,892 changed test files): 17 warnings before, 2 after. A second reader who had not seen the first verdict found 1 of the 17 real; that one is still reported. None of the skipped-file cases occurred in that range, so only the new tests cover them.
+  - 15 January 2027 is the day to read the measurement and decide per rule: block, keep warning or drop (`method/control-dosing.json`, `method/SLICE_LANE.md`). Nothing changes by itself on that date.
+
 ## Unreleased — 2026-12-21
 
 - Fixed 4 conformance false-green bugs in `scripts/acef-process-validator` and `claude-plugins/acef-bmad-guard/hooks/acef-bmad-hard-wall.mjs`:

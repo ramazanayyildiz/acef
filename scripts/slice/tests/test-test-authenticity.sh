@@ -300,6 +300,15 @@ printf '<?php\n// a\fb\n$x = 1;\n$this->addWarning("x");\n' >"$REPO/tests/Featur
 B="$H"; H="$(commit "form feed")"
 run_scan "$B" "$H"; expect_only "a form feed keeps the numbering" "tests/Feature/FeedTest.php:4 [add-warning]"
 
+# A git setting that merges nearby hunks does not shift the numbers either
+printf '<?php\n$a = 1;\n$b = 2;\n$c = 3;\n$d = 4;\n' >"$REPO/tests/Feature/NearTest.php"
+B="$(commit "before two near changes")"
+printf '<?php\n$a = 9;\n$b = 2;\n$c = 3;\n$this->addWarning("x");\n' >"$REPO/tests/Feature/NearTest.php"
+H="$(commit "two near changes")"
+git -C "$REPO" config diff.interHunkContext 9
+run_scan "$B" "$H"; expect_only "merged hunks keep the numbering" "tests/Feature/NearTest.php:5 [add-warning]"
+git -C "$REPO" config --unset diff.interHunkContext
+
 # 13. Names git quotes, and names that look like a pathspec pattern
 printf '<?php\n$this->addWarning("x");\n' >"$REPO/tests/Feature/ÖdemeTest.php"
 B="$H"; H="$(commit "non-ascii name")"
@@ -374,6 +383,12 @@ PHP
 catch_case "a javascript throw after the catch" js "" <<'JS'
 it('refuses', () => {
   try { act(); } catch (e) { expect(e.message).toBe('no'); return; }
+  throw new Error('not refused');
+});
+JS
+catch_case "a javascript private field is not a comment" js "" <<'JS'
+it('refuses', () => {
+  try { act(); } catch (e) { this.#check(e); expect(e.message).toBe('no'); return; }
   throw new Error('not refused');
 });
 JS

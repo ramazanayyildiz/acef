@@ -8,6 +8,7 @@ Default mode is warn-only (exit 0 with WARN lines). Pass --strict to exit 1 on f
 Exit 2 on usage or git errors. Stdlib only.
 """
 import argparse
+import os
 import re
 import subprocess
 import sys
@@ -16,7 +17,7 @@ from pathlib import Path
 TEST_DIR_RE = re.compile(r"(?:^|/)(?:tests|test|__tests__|spec)/", re.IGNORECASE)
 TEST_EXT_RE = re.compile(r"\.(?:php|js|jsx|ts|tsx|mjs|cjs|py|rb|go|rs)$", re.IGNORECASE)
 
-HUNK_RE = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
+HUNK_RE = re.compile(rb"^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 
 ADD_WARNING_RE = re.compile(r"\baddWarning\s*\(")
 SELF_ASSERT_CALL_RE = re.compile(
@@ -30,6 +31,17 @@ TAUTOLOGY_RES = (
 )
 CATCH_BLOCK_RE = re.compile(r"\bcatch\s*\([^)]*\)\s*\{([^{}]*)\}")
 SILENT_CATCH_STMT_RE = re.compile(r"\b(?:continue|return)\s*;")
+# "catch, return; otherwise fail": the code after the catch only runs when nothing was thrown.
+FAIL_CALL_RE = re.compile(
+    r"(?:\$this\s*->\s*|(?:self|static|parent|[\\\w]*Assert)\s*::\s*|(?:assert|expect)\s*\.\s*)?fail\s*\("
+    r"|expect\s*\.\s*unreachable\s*\("
+    r"|throw\s+new\b"
+)
+CATCH_HEAD_RE = re.compile(r"catch\s*(?:\(([^)]*)\)\s*)?\{")
+FINALLY_HEAD_RE = re.compile(r"finally\s*\{")
+FUNCTION_HEAD_RE = re.compile(r"\b(?:function|fn)\b|=>\s*$")
+CATCH_ALL_RE = re.compile(r"(?:^|[\s|\\(])(?:Throwable|Exception|Error)\b")
+CHECK_RE = re.compile(r"\b(?:assert\w*|expect\w*|fail)\s*(?:\(|\.)|\bthrow\b")
 
 CHUNK_START_RE = re.compile(
     r"(?:^|\n)[ \t]*(?:(?:public|protected|private)\s+)?function\s+|(?:^|\n)[ \t]*(?:it|test)\s*\("
@@ -60,19 +72,19 @@ def die2(msg: str) -> None:
 
 
 def git(repo: Path, *args: str) -> subprocess.CompletedProcess:
-    return subprocess.run(
-        ["git", "-C", str(repo), *args],
-        capture_output=True,
-        text=True,
-        errors="replace",
-    )
+    """Run git and return its output as bytes: a decoded diff loses line ends and names."""
+    return subprocess.run(["git", "--literal-pathspecs", "-C", str(repo), *args], capture_output=True)
+
+
+def decode(raw: bytes) -> str:
+    return raw.decode("utf-8", errors="replace")
 
 
 def verify_rev(repo: Path, rev: str) -> str:
     proc = git(repo, "rev-parse", "--verify", "--quiet", f"{rev}^{{commit}}")
     if proc.returncode != 0 or not proc.stdout.strip():
         die2(f"unknown revision '{rev}' in repo {repo}")
-    return proc.stdout.strip()
+    return decode(proc.stdout).strip()
 
 
 def is_comment_line(line: str) -> bool:
@@ -158,30 +170,55 @@ def has_self_assert(line: str) -> bool:
     return False
 
 
-def added_line_numbers(repo: Path, base: str, head: str, rel_path: str) -> set:
-    proc = git(repo, "diff", "-U0", base, head, "--", rel_path)
+def changed_test_files(repo: Path, base: str, head: str) -> list:
+    """Return (path at head, paths to diff) for every added, changed or renamed test file."""
+    proc = git(repo, "diff", "--name-status", "-z", "-M", "--diff-filter=AMRT", base, head)
     if proc.returncode != 0:
-        die2(f"git diff failed for {rel_path}: {proc.stderr.strip()}")
+        die2(f"git diff --name-status failed: {decode(proc.stderr).strip()}")
+    fields = iter(os.fsdecode(proc.stdout).split("\0"))
+    files = []
+    for status in fields:
+        if not status:
+            continue
+        old = next(fields)
+        path = next(fields) if status[0] == "R" else old
+        if not is_test_path(path):
+            continue
+        # A renamed test is compared with its old name, so only new lines count.
+        # A file moved into the tests is new as a test, so every line counts.
+        files.append((path, [old, path] if is_test_path(old) and old != path else [path]))
+    return files
+
+
+def is_test_path(path: str) -> bool:
+    return bool(TEST_DIR_RE.search(path) and TEST_EXT_RE.search(path))
+
+
+def added_line_numbers(repo: Path, base: str, head: str, paths: list) -> set:
+    """Line numbers at head that the diff adds. The hunk header says how many lines belong to it."""
+    proc = git(
+        repo, "diff", "--text", "--no-ext-diff", "--no-textconv", "--no-color", "-M",
+        "-U0", "--inter-hunk-context=0", base, head, "--", *paths
+    )
+    if proc.returncode != 0:
+        die2(f"git diff failed for {paths[-1]}: {decode(proc.stderr).strip()}")
     added = set()
-    cur = 0
-    in_hunk = False
-    for line in proc.stdout.splitlines():
+    cur = old_left = new_left = 0
+    for line in proc.stdout.split(b"\n"):
+        if old_left > 0 or new_left > 0:
+            if line.startswith(b"+"):
+                added.add(cur)
+                cur += 1
+                new_left -= 1
+            elif line.startswith(b"-"):
+                old_left -= 1
+            # anything else is git's own "\ No newline at end of file"
+            continue
         m = HUNK_RE.match(line)
         if m:
-            cur = int(m.group(1))
-            in_hunk = True
-            continue
-        if not in_hunk:
-            continue
-        if line.startswith("+++"):
-            continue
-        if line.startswith("+"):
-            added.add(cur)
-            cur += 1
-        elif line.startswith("-"):
-            continue
-        else:
-            cur += 1
+            old_left = int(m.group(1) or 1)
+            cur = int(m.group(2))
+            new_left = int(m.group(3) or 1)
     return added
 
 
@@ -190,14 +227,93 @@ def line_number_at(text: str, index: int) -> int:
 
 
 def strip_comment_lines(text: str) -> str:
-    return "\n".join(line for line in text.splitlines() if not is_comment_line(line))
+    return "\n".join(line for line in text.split("\n") if not is_comment_line(line))
+
+
+def blank_strings_and_comments(text: str, php: bool) -> str:
+    """Same text and offsets, with strings and comments replaced by spaces."""
+    out = list(text)
+    i, n = 0, len(text)
+    while i < n:
+        two = text[i : i + 2]
+        if two == "//" or (php and text[i] == "#" and two != "#["):
+            end = text.find("\n", i)
+            end = n if end < 0 else end
+        elif two == "/*":
+            end = text.find("*/", i + 2)
+            end = n if end < 0 else end + 2
+        elif text[i] in "'\"`":
+            end = i + 1
+            while end < n and text[end] != text[i]:
+                end += 2 if text[end] == "\\" else 1
+            end = min(end + 1, n)
+        else:
+            i += 1
+            continue
+        for k in range(i, end):
+            if out[k] != "\n":
+                out[k] = " "
+        i = end
+    return "".join(out)
+
+
+def matching_brace(code: str, index: int, step: int) -> int:
+    """Index of the brace that closes (step 1) or opens (step -1) the one at index, or -1."""
+    depth = 0
+    while 0 <= index < len(code):
+        if code[index] in "{}":
+            depth += 1 if (code[index] == "{") == (step > 0) else -1
+            if depth == 0:
+                return index
+        index += step
+    return -1
+
+
+def fails_when_nothing_is_thrown(code: str, end: int) -> bool:
+    """Is a failure the next thing that runs after the catch block that ends at `end`?
+
+    Follows the code past further catch blocks and past the end of enclosing blocks, but not out
+    of the function. A condition, a loop or any other statement in between means no.
+    """
+    pos = end
+    while True:
+        while pos < len(code) and code[pos].isspace():
+            pos += 1
+        block = CATCH_HEAD_RE.match(code, pos) or FINALLY_HEAD_RE.match(code, pos)
+        if block:
+            close = matching_brace(code, block.end() - 1, 1)
+            if close < 0:
+                return False
+            if code.startswith("finally", pos) and re.search(r"\b(?:return|continue|break)\b", code[block.end() : close]):
+                return False
+            pos = close + 1
+        elif code.startswith("}", pos):
+            opening = matching_brace(code, pos, -1)
+            if opening < 0:
+                return False
+            head = code[max(code.rfind(c, 0, opening) for c in ";{}") + 1 : opening]
+            if FUNCTION_HEAD_RE.search(head):
+                return False
+            pos += 1
+        else:
+            return bool(FAIL_CALL_RE.match(code, pos))
+
+
+def is_expected_failure(code: str, m: re.Match, php: bool) -> bool:
+    """The catch is the expected outcome: the test fails if nothing is thrown, and the catch is
+    either for a named exception or checks what it caught."""
+    caught = code[m.start() : m.start(1)]
+    catches_all = not php or bool(CATCH_ALL_RE.search(caught))
+    if catches_all and not CHECK_RE.search(code[m.start(1) : m.end(1)]):
+        return False
+    return fails_when_nothing_is_thrown(code, m.end())
 
 
 def scan_file(rel_path: str, text: str, added: set) -> list:
     findings = []
     if not added:
         return findings
-    lines = text.splitlines()
+    lines = text.split("\n")
 
     for ln in sorted(added):
         if ln < 1 or ln > len(lines):
@@ -214,13 +330,15 @@ def scan_file(rel_path: str, text: str, added: set) -> list:
                 (rel_path, ln, "self-assert", "self-referential or tautological assertion")
             )
 
+    php = rel_path.lower().endswith(".php")
+    code = blank_strings_and_comments(text, php)
     for m in CATCH_BLOCK_RE.finditer(text):
         start_ln = line_number_at(text, m.start())
         end_ln = line_number_at(text, m.end())
         if not any(start_ln <= ln <= end_ln for ln in added):
             continue
         body_code = strip_comment_lines(m.group(1) or "")
-        if SILENT_CATCH_STMT_RE.search(body_code):
+        if SILENT_CATCH_STMT_RE.search(body_code) and not is_expected_failure(code, m, php):
             findings.append(
                 (
                     rel_path,
@@ -277,46 +395,44 @@ def main() -> None:
     top = git(repo, "rev-parse", "--show-toplevel")
     if top.returncode != 0:
         die2(f"not a git repository: {repo}")
+    repo = Path(os.fsdecode(top.stdout).rstrip("\n"))  # git names files from the top, whatever --repo says
 
     base = verify_rev(repo, args.base)
     head = verify_rev(repo, args.head)
 
-    diff_names = git(repo, "diff", "--name-only", "--diff-filter=AM", base, head)
-    if diff_names.returncode != 0:
-        die2(f"git diff --name-only failed: {diff_names.stderr.strip()}")
-
-    changed_tests = [
-        p
-        for p in diff_names.stdout.splitlines()
-        if p and TEST_DIR_RE.search(p) and TEST_EXT_RE.search(p)
-    ]
+    changed_tests = changed_test_files(repo, base, head)
 
     if not changed_tests:
         print(f"SKIP: no changed test files in {base[:7]}..{head[:7]}")
         sys.exit(0)
 
     all_findings = []
-    for rel_path in changed_tests:
-        added = added_line_numbers(repo, base, head, rel_path)
+    scanned = 0
+    for rel_path, paths in changed_tests:
+        added = added_line_numbers(repo, base, head, paths)
         if not added:
             continue
+        scanned += 1
         blob = git(repo, "show", f"{head}:{rel_path}")
         if blob.returncode != 0:
-            die2(f"git show {head}:{rel_path} failed: {blob.stderr.strip()}")
-        all_findings.extend(scan_file(rel_path, blob.stdout, added))
+            die2(f"git show {head}:{rel_path} failed: {decode(blob.stderr).strip()}")
+        all_findings.extend(scan_file(rel_path, decode(blob.stdout), added))
+
+    skipped = len(changed_tests) - scanned
+    note = f"; {skipped} without added lines" if skipped else ""
 
     if not all_findings:
-        print(f"PASS: {len(changed_tests)} changed test file(s) scanned; no fake-green patterns found")
+        print(f"PASS: {scanned} changed test file(s) scanned; no fake-green patterns found{note}")
         sys.exit(0)
 
     prefix = "FAIL" if args.strict else "WARN"
     for rel_path, ln, rule, msg in all_findings:
         print(f"{prefix}: {rel_path}:{ln} [{rule}] {msg}")
     if args.strict:
-        print(f"FAIL: {len(all_findings)} fake-green test pattern(s) in {len(changed_tests)} changed test file(s)")
+        print(f"FAIL: {len(all_findings)} fake-green test pattern(s) in {scanned} changed test file(s)")
         sys.exit(1)
     print(
-        f"WARN: {len(all_findings)} fake-green test pattern(s) in {len(changed_tests)} changed test file(s) "
+        f"WARN: {len(all_findings)} fake-green test pattern(s) in {scanned} changed test file(s) "
         "(warn-only; pass --strict to block)"
     )
     sys.exit(0)

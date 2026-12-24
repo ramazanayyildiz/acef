@@ -382,7 +382,7 @@
       },
       "sliceScope": {
         "status": "open-debt",
-        "reason": "scripts/slice/test-authenticity.py is landed in warn-only mode for changed test files; remains open debt until promoted to --strict blocking after calibration.",
+        "reason": "scripts/slice/test-authenticity.py is landed in warn-only mode for changed test files. targetDate is the day to read the measurement: per rule, warnings that were real and warnings that were false, then an owner decision to block, keep warning or drop the rule. The date passing changes nothing by itself.",
         "owner": "acef-maintainers",
         "targetDate": "2027-01-15"
       }
