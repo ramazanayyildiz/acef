@@ -200,6 +200,18 @@ const SKILL = ".codex/skills/map-codebase/SKILL.md";
     assert.ok([SKILL, kept].every((rel) => record(repo).components.skills.declined.includes(rel)), `${profile}: both stay listed`);
     commitAll(repo, `update with ${profile}`);
   }
+
+  // The smaller profile is also the first update after the removal: nothing has recorded the decision yet.
+  const late = ".codex/skills/acef-specify/SKILL.md";
+  assert.ok(exists(repo, late), "fixture: a core skill that the slice profile does not have");
+  fs.rmSync(path.join(repo, path.dirname(late)), { recursive: true });
+  commitAll(repo, "drop a third skill");
+  for (const profile of ["slice", "core"]) {
+    const result = update(repo, "--profile", profile);
+    assert.equal(result.code, 0, result.out);
+    assert.ok(!exists(repo, late), `${profile}: removed before a smaller update stays removed`);
+    commitAll(repo, `update with ${profile} again`);
+  }
 }
 
 // 7. Two tools that share one skills folder through a link: the removed skill does not come back through the link.
@@ -225,6 +237,35 @@ const SKILL = ".codex/skills/map-codebase/SKILL.md";
   assert.ok(exists(repo, `.codex/skills/${other}/SKILL.md`), "a deletion that is not committed is no decision, also through the link");
 }
 
+// 7b. git cannot say what happened behind a link without a target or in a submodule that is not checked out. That is
+// no decision of the host: nothing is declined.
+{
+  const shared = path.join(base, "shared-skills");
+  const repo = path.join(base, "dangling");
+  cp.execFileSync("git", ["init", "-q", "-b", "main", repo]);
+  fs.mkdirSync(shared);
+  fs.mkdirSync(path.join(repo, ".claude"));
+  fs.symlinkSync("../../shared-skills", path.join(repo, ".claude", "skills"));
+  assert.equal(run("install-acef-skills", "--repo", repo, "--profile", "slice", "--tool", "claude").code, 0);
+  commitAll(repo, "skills in a shared folder");
+  fs.rmSync(shared, { recursive: true });
+  update(repo);
+  assert.ok(!("declined" in record(repo).components.skills), "a missing shared folder declines nothing");
+
+  const outer = path.join(base, "submodule");
+  cp.execFileSync("git", ["init", "-q", "-b", "main", outer]);
+  cp.execFileSync("git", ["init", "-q", "-b", "main", path.join(outer, ".claude")]);
+  assert.equal(run("install-acef-skills", "--repo", outer, "--profile", "slice", "--tool", "claude").code, 0);
+  commitAll(path.join(outer, ".claude"), "skills");
+  commitAll(outer, "skills in a submodule");
+  fs.rmSync(path.join(outer, ".claude"), { recursive: true });
+  fs.mkdirSync(path.join(outer, ".claude"));
+  assert.equal(git(outer, "status", "--porcelain"), "", "fixture: a submodule that is not checked out is clean");
+  const result = update(outer);
+  assert.equal(result.code, 0, result.out);
+  assert.ok(!("declined" in record(outer).components.skills), "a submodule that is not checked out declines nothing");
+}
+
 // 8. The kit that is installed decides what is new, not its origin/main; a file that ACEF adds to a removed skill is
 // not installed on its own.
 {
@@ -248,6 +289,16 @@ const SKILL = ".codex/skills/map-codebase/SKILL.md";
   assert.equal(result.code, 0, result.out);
   assert.match(result.stdout, /ahead of origin/, "a heading that only the installed kit has is listed");
   assert.ok(!exists(repo, path.dirname(SKILL)), "no lone file of a removed skill");
+  assert.match(result.stdout, /map-codebase\/EXTRA\.md/, "and it is named");
+  commitAll(repo, "ACEF update");
+  fs.mkdirSync(path.join(repo, path.dirname(SKILL)));
+  fs.copyFileSync(path.join(kit, "skills", "map-codebase", "SKILL.md"), path.join(repo, SKILL));
+  commitAll(repo, "take the skill back");
+  const back = runFrom(kit, "update-acef-installation", "--repo", repo);
+  assert.equal(back.code, 0, back.out);
+  assert.ok(exists(repo, path.join(path.dirname(SKILL), "EXTRA.md")), "a skill the host took back gets its new files");
+  const unknown = cp.spawnSync("python3", ["-I", path.join(kit, "scripts", "acef-version-check"), "--repo", repo, "--to", "no-such-rev"], { encoding: "utf8" });
+  assert.equal(unknown.status, 2, "an unknown --to is an error, not 'current'");
 }
 
 console.log("update-acef-installation guard tests passed");

@@ -79,7 +79,10 @@ def main():
     drift_warnings = check_custom_gate_drift(repo_path)
     installed = recorded_commit(json.loads(record_path.read_text()))
     target = args[3] if args[2:] else "origin/main" if git("rev-parse", "--verify", "-q", "origin/main") else "HEAD"
-    head = git("rev-parse", "--short=9", target)
+    head = git("rev-parse", "--verify", "-q", "--short=9", target + "^{commit}")
+    if not head:
+        print(f"unknown revision {target} in the ACEF checkout {ACEF}")
+        sys.exit(2)
     if not installed or not git("rev-parse", "--verify", "-q", installed + "^{commit}"):
         print(f"installed commit {installed or '?'} is unknown to the ACEF checkout {ACEF} ({target} {head})")
         for w in drift_warnings:

@@ -315,8 +315,8 @@ function gitHasCommit(repoRoot, commit) {
  * from every new checkout and an uncommitted deletion is not a decision, so neither counts; nor does a file the host
  * has again. A file ACEF adds to a skill whose SKILL.md is declined belongs to that skill and is declined too.
  *   has(rel)      decides for one file the installer is about to write, and remembers the answer;
- *   finish()      prints the declined files and returns the list to record. A listed file this run did not look at (a
- *                 smaller profile or tool selection) stays listed.
+ *   finish()      prints the declined files and returns the list to record. A removed file this run did not look at (a
+ *                 smaller profile or tool selection) is on it too.
  */
 function hostDeclinedFiles(targetRepo, componentName) {
   const recorded = readCommittedManifest(targetRepo)?.components?.[componentName]?.declined;
@@ -327,6 +327,7 @@ function hostDeclinedFiles(targetRepo, componentName) {
   const installed = committed ? JSON.parse(committed).components?.[componentName]?.files || {} : {};
   const seen = new Set();
   const declined = [];
+  const withSkill = []; // not recorded: they follow the skill's SKILL.md
 
   // git does not look through a linked folder (.claude/skills -> ../.codex/skills), so ask it about the real path.
   function realRel(rel) {
@@ -344,7 +345,9 @@ function hostDeclinedFiles(targetRepo, componentName) {
     if (listed.has(rel)) return true;
     if (!installed[rel]) return false;
     const real = realRel(rel);
-    return !real.startsWith("../") && git(["cat-file", "-e", `HEAD:./${real}`]) !== 0 && git(["check-ignore", "-q", "--", real]) !== 0;
+    // check-ignore says 1 for "not ignored". 128 is an error (a link without a target, a submodule that is not checked
+    // out), and an error is no decision of the host.
+    return !real.startsWith("../") && git(["cat-file", "-e", `HEAD:./${real}`]) !== 0 && git(["check-ignore", "-q", "--", real]) === 1;
   }
 
   function skillRemoved(rel) {
@@ -357,9 +360,11 @@ function hostDeclinedFiles(targetRepo, componentName) {
 
   function has(rel) {
     seen.add(rel);
-    const answer = !fs.existsSync(path.join(targetRepo, rel)) && (removed(rel) || skillRemoved(rel));
-    if (answer) declined.push(rel);
-    return answer;
+    if (fs.existsSync(path.join(targetRepo, rel))) return false;
+    if (removed(rel)) declined.push(rel);
+    else if (skillRemoved(rel)) withSkill.push(rel);
+    else return false;
+    return true;
   }
 
   function finish() {
@@ -367,7 +372,9 @@ function hostDeclinedFiles(targetRepo, componentName) {
       console.log(`${componentName}: ${declined.length} file(s) declined by the host, not installed: ${declined.join(", ")}. `
         + `To get one back, take it off components.${componentName}.declined in docs/ai/ACEF_INSTALLATION.json`);
     }
-    return [...declined, ...[...listed].filter((rel) => !seen.has(rel) && removed(rel))].sort();
+    if (withSkill.length) console.log(`${componentName}: not installed, because the host removed the skill: ${withSkill.join(", ")}`);
+    const unseen = new Set([...listed, ...Object.keys(installed)].filter((rel) => !seen.has(rel)));
+    return [...declined, ...[...unseen].filter(removed)].sort();
   }
 
   return { has, finish };
