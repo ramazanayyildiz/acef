@@ -9,6 +9,7 @@
   "user_profiles": "docs/product/users.md",
   "locks_file": "docs/slices/locks.md",
   "backlog_file": "docs/backlog.md",
+  "stage_tour_cases": "docs/slices/stage-tour-cases.md",
   "interventions_file": "docs/slices/interventions.json",
   "selfcheck": "scripts/standards-check.sh .",
   "gate": {
