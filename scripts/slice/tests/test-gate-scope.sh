@@ -255,11 +255,13 @@ g pay-md --base main $I; has "$scope" "SCOPE docs " "an .md file about payments 
 g submodule --base main $I; has "$scope" "SCOPE full " "a submodule under docs/ is no document"
 
 # ---- a change that touches what decides the scope: full, and the gate says so
-br host; mkdir -p scripts; cp "$HERE/gate.sh" "$HERE/route.py" scripts/; cp "$T/cfg/std.json" slice-method.json; cp "$T/cfg/profile.json" .; done_br host
+# the host has a fallback, so that an unmapped script or config is no reason for "full" by itself
+cfg host 'c["routing"]["test_map_fallback"]=["spec"]'
+br host; mkdir -p scripts; cp "$HERE/gate.sh" "$HERE/route.py" scripts/; cp "$T/cfg/host.json" slice-method.json; cp "$T/cfg/profile.json" .; done_br host
 on_host() { git checkout -q -b "$1" host; mkdir -p src/pay; }
 edit() { python3 -c 'import sys; p,a,b=sys.argv[1:]; s=open(p,encoding="utf-8").read(); assert a in s, a; open(p,"w",encoding="utf-8").write(s.replace(a,b,1))' "$@"; }
-on_host own-config; echo y > src/pay/z; edit slice-method.json '(^|/)pay/' '^other/'; edit slice-method.json '"test_map"' '"test_map_fallback": ["fallback"], "test_map"'; done_br own-config
-on_host own-profile; echo y > src/a/x.js; edit profile.json '"placeholders"' '"routing": {"test_map_fallback": ["spec"]}, "placeholders"'; done_br own-profile
+on_host own-config; echo y > src/pay/z; edit slice-method.json '(^|/)pay/' '^other/'; done_br own-config
+on_host own-profile; echo y > src/a/x.js; edit profile.json '"placeholders"' '"routing": {"native_max_files": 9}, "placeholders"'; done_br own-profile
 on_host own-route; echo y > src/pay/z; edit scripts/route.py '"TAM": "full"' '"TAM": "docs"'; done_br own-route
 on_host own-blind; echo y > src/pay/z; edit scripts/route.py '"TAM": "full"' '"TAM": "docs"'; edit scripts/route.py '    elif own:' '    elif False:'; done_br own-blind
 on_host own-gate; echo y > src/a/x.js; echo '# x' >> scripts/gate.sh; done_br own-gate
@@ -272,7 +274,7 @@ done
 # a router that no longer looks at itself: the gate does
 g own-blind --base host $I; check "$rc:$ran" "0:links lint smoke suite " "a changed route.py that calls a risk docs: the full suite all the same"
 has "$scope" "derived=full" "a changed route.py that calls a risk docs: derived full"; has "$scope" "changes 'scripts/route.py', which decides" "a changed route.py that calls a risk docs: the reason"
-g own-blind --base host $D; refused "a changed route.py that calls a risk docs, at dev: the affected tests are due, and unknown"
+g own-blind --base host $D; check "$rc:$ran" "0:links lint tests-affected " "a changed route.py that calls a risk docs, at dev: the affected tests"
 g own-profile --base host $D; check "$rc:$ran" "0:links lint tests-affected " "a changed profile at dev: at most the affected tests are owed"
 has "$scope" "SCOPE affected stage=dev derived=full" "a changed profile at dev: the derived scope stays full"
 g own-nothing --base host $I; has "$scope" "SCOPE affected " "the diff touches none of them: affected"
