@@ -143,6 +143,14 @@ def collect_host(ctx, lo, hi, days):
             out["revise"][work_id] = len(revised)
     else:
         out["notes"].append("no reviews source configured: REVISE rounds unknown")
+    before = len(ctx.source_errors)
+    try:
+        runs = lib.full_runs(ctx, days)
+        out["notes"].append(f"full test runs: {lib.full_runs_text(runs)}" if runs else
+                            "full test runs: unknown (no gate run log; the host's gate does not write one yet)")
+    except lib.SourceError as exc:
+        out["notes"].append(f"full test runs: unknown ({exc})")
+    out["notes"] += [f"full test runs, not all counted: {e}" for e in ctx.source_errors[before:]]
     for wt in lib.worktrees(ctx):
         path, head, branch = wt.get("worktree", ""), wt.get("HEAD", ""), wt.get("branch", "")
         git_file = Path(path) / ".git"

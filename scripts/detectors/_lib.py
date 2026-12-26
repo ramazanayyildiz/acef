@@ -881,6 +881,40 @@ def read_jsonl(ctx, source: str, path: Path, since: dt.datetime = None) -> list:
     return rows
 
 
+def full_runs(ctx, days: int):
+    """Full test runs the gates logged in the last `days` (scripts/slice/gate.sh), or None when no gate ever wrote the
+    log: {full, above: [reason of each run whose due scope was lighter], unknown (no derived scope), path}."""
+    configured = ctx.source("gate_runs", required=False)
+    if configured:
+        path = ctx.path(configured)
+    elif is_git_repo(ctx):
+        path = resolve(ctx.repo, git(ctx, "rev-parse", "--git-common-dir").strip()) / "acef" / "gate-runs.jsonl"
+        if not path.exists():
+            return None
+    else:
+        return None
+    out = {"full": 0, "above": [], "unknown": 0, "path": str(path)}
+    for row in read_jsonl(ctx, "gate_runs", path, ctx.now - dt.timedelta(days=days)):
+        if row["_ts"] > ctx.now or field(ctx, "gate_runs", row, "scope") != "full":
+            continue
+        out["full"] += 1
+        if row.get("due") is None:
+            out["unknown"] += 1
+        elif field(ctx, "gate_runs", row, "due") in ("docs", "affected"):
+            out["above"].append(str(row.get("reason") or "no reason"))
+    return out
+
+
+def full_runs_text(runs: dict) -> str:
+    text = str(runs["full"])
+    if runs["above"]:
+        reasons = "; ".join(r[:80] for r in list(dict.fromkeys(runs["above"]))[-5:])
+        text += f", {len(runs['above'])} above the scope that was due ({reasons})"
+    if runs["unknown"]:
+        text += f", {runs['unknown']} without a derived scope (unknown)"
+    return text
+
+
 def field(ctx, source: str, row: dict, key: str, kind=str):
     """A required field of a log row, or None after recording it as unknown (never a default such as 0 or "")."""
     value = row.get(key)
