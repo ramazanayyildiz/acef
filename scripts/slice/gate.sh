@@ -21,8 +21,11 @@
 # no untracked file that .gitignore does not cover ("??" in git status), submodules included whatever their "ignore"
 # setting. Only the gate's own log dir is exempt.
 #
+# Two gates in one tree at the same time write the same <name>.log: give each its own GATE_LOG_DIR.
+#
 # Placeholders in "run": {{<key>}} (stack profile, expanded first), then {tree} (absolute tree path) and {port}
-# (GATE_PORT, required only if a command uses it).
+# (GATE_PORT, required only if a command uses it). A path is put in as it is, so write it in double quotes. A path with a
+# character that the shell reads as code there too ($ ` " \ or a control character) makes that command a FAIL.
 # Stack profile (stacks/<stack>/profile.json, "placeholders": {key: command}): --profile, else env SLICE_STACK_PROFILE,
 # else "stack_profile" in slice-method.json (relative to the config file's directory). A {{key}} that no profile
 # defines (or defines empty), a key that is not lower snake_case, malformed braces ({{{key}}}, unbalanced {{ or }}),
@@ -36,12 +39,17 @@
 # Test scope (owner decision 2026-12-26; method/SLICE_LANE.md "Test budget"). With --base and --stage the gate asks the
 # route.py next to it what the diff <base>...HEAD needs: docs | affected | full. Stage dev (developer, reviewer,
 # post-merge) owes at most "affected"; stage integration owes the derived scope. No route.py, an error in it, an unknown
-# base, no changed file, or uncommitted changes (they are not in the diff): exit 2, never a lighter scope.
-#   --scope asks for another scope, --full means --scope full. Lighter than what is due is refused. Heavier needs
-#   --reason with at least two words; <placeholders> do not count, what the words say is not judged.
+# base, no changed file, or uncommitted changes (they are not in the diff): exit 2, never a lighter scope. A diff that
+# changes what decides the scope (slice config, stack profile, route.py, this gate) derives "full".
+#   --scope asks for another scope, --full means --scope full. Lighter than what is due is refused, at any stage and with
+#   any reason. Heavier, also --full at stage dev, needs --reason and is counted as more than what was due. Only the form
+#   of the reason is checked: two words of two or more letters, not counting text in <angle brackets>, on one line without
+#   control characters. What it says is not judged: "TODO TODO" passes.
+#   No option may be given twice.
 #   A command runs in the scopes it names: "scopes": ["docs", "affected", "full"] (any of them). Without the key it runs in
 #   affected and full; "full_only": true means full, and cannot stand next to "scopes".
 #   {affected_tests_file} in "run": the path of a file with one selector per line, allowed only with "scopes": ["affected"].
+#   Each gate run has its own such file, in a folder of its own under the log dir, and removes it at the end.
 #   Selectors come from file names in the diff: read them line by line ("while IFS= read -r t"), never through $(cat ...).
 #   When such a command is due and the affected tests are unknown (an unmapped file without
 #   routing.test_map_fallback, or no --base), the gate exits 2 before it runs anything.
@@ -49,7 +57,8 @@
 #   "gate": {"require_scope": true} makes a missing --base a usage error.
 # Before the last line: SCOPE <scope> stage=<stage> derived=<scope> base=<ref>@<sha7> why=<route.py's reason> [reason=<text>]
 # Every run that reaches a verdict adds one JSON line to <git common dir>/acef/gate-runs.jsonl (shared by all worktrees,
-# never committed; read by the full_runs detector). A failed write warns on stderr and changes nothing.
+# never committed; read by the full_runs detector). "full_started" there: in a full run, a command that runs in no other
+# scope started (or any command, when the config has none like that). A failed write warns on stderr and changes nothing.
 # Requires: bash, git, python3 (reads JSON with -I, no third-party modules).
 set -u
 
@@ -58,8 +67,10 @@ usage() { die2 "usage: gate.sh [--base <ref> --stage dev|integration [--scope do
 
 HERE=$(cd "$(dirname "$0")" && pwd -P)
 BASE=""; BASESHA=""; STAGE=""; WANT=""; REASON=""; SCOPED=0
-FULL=0; ALLOW_DIRTY=0; CONFIG=""; PROFILE=${SLICE_STACK_PROFILE:-}; TREE=""
+FULL=0; ALLOW_DIRTY=0; CONFIG=""; PROFILE=${SLICE_STACK_PROFILE:-}; TREE=""; SEEN=" "
 while [ $# -gt 0 ]; do
+    case "$SEEN" in *" $1 "*) die2 "$1 is given twice; the gate does not choose between them";; esac
+    case "$1" in --*) SEEN="$SEEN$1 ";; esac
     case "$1" in
         --full) FULL=1; shift;;
         --base) [ $# -ge 2 ] && [ -n "$2" ] || usage; BASE=$2; SCOPED=1; shift 2;;
@@ -245,19 +256,23 @@ SHA7=$(git -C "$TREE" rev-parse --short=7 HEAD </dev/null)
 SHA=$(git -C "$TREE" rev-parse HEAD </dev/null)
 
 # ---- test scope: what runs (RUNS), what the stage owes (DUE), what the diff needs (DERIVED)
-RUNS=${WANT:-affected}; DUE=""; DERIVED=""; KNOWN=0; SELFILE=$LOGDIR/affected-tests.txt
+RUNS=${WANT:-affected}; DUE=""; DERIVED=""; KNOWN=0; SELFILE=""
 MODE=light; [ "$RUNS" = full ] && MODE=full
 SCOPELINE="SCOPE none derived (no --base): ran $MODE"
 if [ "$SCOPED" = 1 ]; then
     [ -z "$DIRTY" ] || die2 "uncommitted or untracked changes are not in $BASE...HEAD, so no test scope can be derived; commit them first"
     [ -f "$HERE/route.py" ] || die2 "$HERE/route.py not found: the gate cannot derive the test scope (copy route.py next to gate.sh)"
+    # route.py's answer and the selectors belong to this run alone: another gate may be running in the same tree
+    RUNDIR=$(mktemp -d "$LOGDIR/run.XXXXXX") || die2 "cannot create a folder for this run in $LOGDIR"
+    trap 'rm -rf "$RUNDIR"' EXIT
+    SELFILE=$RUNDIR/affected-tests.txt
     CONFIG=$(cd "$(dirname "$CONFIG")" && pwd -P)/$(basename "$CONFIG")
     set -- scope --repo "$TREE" --base "$BASESHA" --head "$SHA" --stage "$STAGE" --config "$CONFIG"
     [ -z "$PROFILE" ] || set -- "$@" --profile "$(cd "$(dirname "$PROFILE")" && pwd -P)/$(basename "$PROFILE")"
-    python3 -I "$HERE/route.py" "$@" >"$LOGDIR/scope.json" </dev/null || die2 "route.py could not derive the test scope (above); the gate never falls back to a lighter one"
-    DECIDED=$(python3 -I - "$LOGDIR/scope.json" "$SELFILE" "$WANT" "$REASON" <<'PY'
-import json, re, sys
-path, selfile, want, reason = sys.argv[1:]
+    python3 -I "$HERE/route.py" "$@" >"$RUNDIR/scope.json" </dev/null || die2 "route.py could not derive the test scope (above); the gate never falls back to a lighter one"
+    DECIDED=$(python3 -I - "$RUNDIR/scope.json" "$SELFILE" "$WANT" "$REASON" "$TREE" "$BASESHA...$SHA" "$STAGE" "$HERE" <<'PY'
+import json, os, re, subprocess, sys
+path, selfile, want, reason, tree, diff, stage, here = sys.argv[1:]
 S = ["docs", "affected", "full"]
 def err(msg):
     print("ERR " + msg); sys.exit(0)
@@ -269,13 +284,28 @@ except (OSError, ValueError, KeyError, TypeError) as e:
     err(f"route.py gave no usable test scope ({type(e).__name__}: {e}); is it as new as gate.sh?")
 if not changed:
     err("nothing changed between --base and HEAD, so there is nothing to derive a test scope from; after a merge use --base <merge>^1")
+# route.py says "full" when the diff changes what decides the scope. A changed route.py cannot be asked about itself, so
+# the gate looks at the two scripts on its own, by their place in their own checkout.
+for script in ("route.py", "gate.sh"):
+    for p in {os.path.join(here, script), os.path.realpath(os.path.join(here, script))}:
+        place = subprocess.run(["git", "-C", os.path.dirname(p), "rev-parse", "--show-prefix"], capture_output=True)
+        if place.returncode:
+            continue   # not in a repository, so in no diff
+        rel = os.fsdecode(place.stdout).rstrip("\n") + os.path.basename(p)
+        rc = subprocess.run(["git", "-C", tree, "diff", "--quiet", "--no-renames", diff, "--", ":(top,literal)" + rel],
+                            stderr=subprocess.DEVNULL).returncode
+        if rc > 1:
+            err(f"git could not tell whether the diff changes {ascii(rel)}")
+        if rc:
+            derived, due = 2, max(due, S.index("affected" if stage == "dev" else "full"))
+            why = f"the diff changes {ascii(rel)}, which decides the test scope"
 run = S.index(want) if want else due
 reason = " ".join(reason.split())
 if run < due:
     err(f"--scope {S[run]} is lighter than what is due here: {S[due]} ({why}); the gate does not run less")
 words = re.findall(r"[^\W\d_]{2,}", re.sub(r"<[^>]*>", " ", reason))
 if run > due and (len(words) < 2 or re.search(r"[\x00-\x1f\x7f]", reason)):
-    err(f"--scope {S[run]} is more than what is due here: {S[due]} ({why}); say why with --reason (at least two words)")
+    err(f"--scope {S[run]} is more than what is due here: {S[due]} ({why}); say why with --reason: two words of two or more letters, <...> does not count")
 with open(selfile, "w", encoding="utf-8", errors="surrogateescape") as fh:
     fh.writelines(t + "\n" for t in tests)
 print(S[run]); print(S[due]); print(S[derived]); print("1" if known else "0")
@@ -292,16 +322,31 @@ EOS
 fi
 if [ "$RUNS" = affected ] && [ "$KNOWN" != 1 ] && printf '%s\n' "$PARSED" | grep -Fq '{affected_tests_file}'; then
     [ "$SCOPED" = 1 ] || die2 "a gate command runs the affected tests: pass --base <ref> and --stage dev|integration so that they can be derived"
-    [ "$UNMAPPED" != - ] || die2 "no affected test exists for this diff ($WHY); drop --scope affected or ask for --scope full"
-    die2 "the affected tests are unknown: no routing.test_map entry matches $UNMAPPED and routing.test_map_fallback is empty; map the file or set a fallback in the host config; until then --scope full with a --reason runs everything"
+    [ "$UNMAPPED" != - ] || die2 "no affected test exists for this diff ($WHY); drop --scope affected"
+    die2 "the affected tests are unknown: add a routing.test_map entry for $UNMAPPED, or set routing.test_map_fallback (the wider set for files without an entry). A full run instead (--scope full with a --reason) is counted as more than what is due"
 fi
 
+expand() { # <run>: fills in {tree}, {port} and {affected_tests_file} in one pass, as plain text; exit 1 = it could not
+    python3 -I - "$1" "$TREE" "${GATE_PORT:-}" "$SELFILE" <<'PY'
+import os, re, sys
+run, *values = sys.argv[1:]
+values = dict(zip(("tree", "port", "affected_tests_file"), values))
+def fill(m):
+    v = values[m.group(1)]
+    if not v or re.search(r'[$`"\\\x00-\x1f\x7f]', v):
+        sys.exit(f"{m.group(0)} is {ascii(v)}; the shell would read a part of it as code, or it is empty")
+    return v
+sys.stdout.buffer.write(os.fsencode(re.sub(r"\{(tree|port|affected_tests_file)\}", fill, run)))
+PY
+}
 run_with_timeout() { # <seconds> <cmd>; 0 seconds = no timeout
     if [ "$1" -gt 0 ] && command -v timeout >/dev/null 2>&1; then timeout "$1" sh -c "$2"
     elif [ "$1" -gt 0 ] && command -v gtimeout >/dev/null 2>&1; then gtimeout "$1" sh -c "$2"
     else sh -c "$2"; fi
 }
 
+# A command with only the scope "full" is what makes a full run a full run; without one, every command is.
+ONLYFULL=$(printf '%s\n' "$PARSED" | cut -f2 | grep -cx full); FULLSTARTED=0
 PASSN=0; FAILN=0; SKIPN=0; START=$(date +%s)
 while IFS="$(printf '\t')" read -r NAME SCOPES TMO _CLEAN ALLOWEMPTY RUN; do
     [ -n "$NAME" ] || continue
@@ -313,7 +358,12 @@ while IFS="$(printf '\t')" read -r NAME SCOPES TMO _CLEAN ALLOWEMPTY RUN; do
     case "$RUN" in
         *"{port}"*) if [ -z "${GATE_PORT:-}" ]; then printf 'SKIP %s (needs GATE_PORT)\n' "$NAME"; SKIPN=$((SKIPN + 1)); continue; fi;;
     esac
-    CMD=$(printf '%s' "$RUN" | sed "s#{tree}#$TREE#g; s#{port}#${GATE_PORT:-}#g; s#{affected_tests_file}#$SELFILE#g")
+    CMD=$RUN
+    case "$RUN" in *"{tree}"*|*"{port}"*|*"{affected_tests_file}"*)
+        CMD=$(expand "$RUN" 2>"$LOGDIR/$NAME.log") && [ -n "$CMD" ] || {
+            printf 'FAIL %s 0s not run: %s\n' "$NAME" "$(tail -n 1 "$LOGDIR/$NAME.log")"; FAILN=$((FAILN + 1)); continue; };;
+    esac
+    if [ "$RUNS" = full ] && { [ "$SCOPES" = full ] || [ "$ONLYFULL" -eq 0 ]; }; then FULLSTARTED=1; fi
     T0=$(date +%s)
     ( cd "$TREE" && run_with_timeout "$TMO" "$CMD" ) >"$LOGDIR/$NAME.log" 2>&1 </dev/null
     RC=$?
@@ -345,12 +395,12 @@ else VERDICT=PASS; RC=0; fi
 # One line per run, before the last line so that the verdict stays last. It never changes the verdict.
 RAN=$MODE; [ "$SCOPED" = 1 ] && RAN=$RUNS
 python3 -I - "$(cd "$TREE" && cd "$(git rev-parse --git-common-dir)" && pwd -P)" "$SHA" "$BASESHA" "$STAGE" "$DERIVED" "$DUE" \
-    "$RAN" "$REASON" "$VERDICT" "$TOTAL" <<'PY' || printf 'WARN gate-runs.jsonl was not written; the verdict stands\n' >&2
+    "$RAN" "$FULLSTARTED" "$REASON" "$VERDICT" "$TOTAL" <<'PY' || printf 'WARN gate-runs.jsonl was not written; the verdict stands\n' >&2
 import datetime, json, os, sys
-common, sha, base, stage, derived, due, scope, reason, verdict, seconds = sys.argv[1:]
+common, sha, base, stage, derived, due, scope, started, reason, verdict, seconds = sys.argv[1:]
 row = {"ts": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "sha": sha, "base": base or None,
-       "stage": stage or None, "derived": derived or None, "due": due or None, "scope": scope, "reason": reason,
-       "verdict": verdict, "seconds": int(seconds)}
+       "stage": stage or None, "derived": derived or None, "due": due or None, "scope": scope,
+       "full_started": started == "1", "reason": reason, "verdict": verdict, "seconds": int(seconds)}
 try:
     if not common:
         raise OSError("no git common dir")
