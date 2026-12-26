@@ -25,8 +25,9 @@
 #
 # Placeholders in "run": {{<key>}} (stack profile, expanded first), then {tree} (absolute tree path) and {port}
 # (GATE_PORT, required only if a command uses it). They are filled in as plain text, and sh reads the result: write
-# "{tree}" in double quotes, and keep characters with a meaning to the shell (; & | $ ` " \ ...) out of the names of worktrees
-# and log folders. If filling in fails or leaves no command, that command is a FAIL "not run".
+# "{tree}" in double quotes, and keep characters with a meaning to the shell (; | $ ` " \ ...) out of the names of worktrees
+# and log folders. An & in one of these two paths is refused (exit 2) before any command runs. If filling in fails or leaves
+# no command, that command is a FAIL "not run".
 # Stack profile (stacks/<stack>/profile.json, "placeholders": {key: command}): --profile, else env SLICE_STACK_PROFILE,
 # else "stack_profile" in slice-method.json (relative to the config file's directory). A {{key}} that no profile
 # defines (or defines empty), a key that is not lower snake_case, malformed braces ({{{key}}}, unbalanced {{ or }}),
@@ -66,6 +67,7 @@
 set -u
 
 die2() { printf '%s\n' "$*" >&2; exit 2; }
+no_amp() { case "$2" in *"&"*) die2 "the $1 has an & in its path, and the shell can read that as the end of a command, so the gate does not run there: $2";; esac; }
 usage() { die2 "usage: gate.sh [--base <ref> --stage dev|integration [--scope docs|affected|full] [--reason <text>]] [--full] [--allow-dirty] [--config <slice-method.json>] [--profile <profile.json>] <tree>   (env: GATE_PORT, GATE_LOG_DIR, SLICE_STACK_PROFILE)"; }
 
 HERE=$(cd "$(dirname "$0")" && pwd -P)
@@ -92,6 +94,7 @@ done
 [ -d "$TREE" ] || die2 "tree not found: $TREE"
 TREE=$(cd "$TREE" && pwd -P)
 [ "$(git -C "$TREE" rev-parse --show-toplevel </dev/null 2>/dev/null)" = "$TREE" ] || die2 "$TREE is not the root of a git working tree"
+no_amp tree "$TREE"
 CONFIG=${CONFIG:-$TREE/slice-method.json}
 [ -f "$CONFIG" ] || die2 "config not found: $CONFIG"
 command -v python3 >/dev/null 2>&1 || die2 "python3 not found"
@@ -243,6 +246,7 @@ REQUIRE_CLEAN=$(printf '%s\n' "$PARSED" | head -n 1 | cut -f4)
 LOGDIR=${GATE_LOG_DIR:-$TREE/.tmp/gate}
 mkdir -p "$LOGDIR" || die2 "cannot create log dir: $LOGDIR"
 LOGDIR=$(cd "$LOGDIR" && pwd -P)
+no_amp "log folder" "$LOGDIR"
 # Clean = no tracked change AND no untracked, non-ignored file ("??"). The gate's own log dir is the only exclusion.
 set -- .
 case "$LOGDIR/" in "$TREE"/?*) set -- . ":(exclude,top,literal)${LOGDIR#"$TREE"/}";; esac

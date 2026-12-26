@@ -34,12 +34,13 @@ counted and stand in the weekly retro.
   - `{tree}`, `{port}` and `{affected_tests_file}` are filled in as plain text, without `sed`. Before, a `#` in the tree path
     meant that no command ran and the gate passed; `&` and `\` came out as something else. If filling in fails or leaves no
     command, that command is a FAIL `not run`. The shell still reads the result: without quotes, a tree path such as `a;true`
-    can turn a failing command into a PASS, as before, and `a&true` now can too (`sed` made another path of it). A reader of
-    shell quoting inside the gate was tried and taken out again (coordinator's ruling, 2026-12-26): too much upkeep for names
-    we do not use.
+    can turn a failing command into a PASS, as before. A reader of shell quoting inside the gate was tried and taken out again
+    (coordinator's ruling, 2026-12-26): too much upkeep for names we do not use.
+  - A tree or log folder with an `&` in its path is refused (exit 2) before any command runs. `sed` made another path of it, so
+    `{tree}` never worked there. As plain text and without quotes, `a&true` would turn a failing command into a PASS.
   - A command counts as started once its log is open and the tree can be entered. One that gets no further is a FAIL `not
     run`, and the gate no longer prints an older log as if it were this run's.
-  - **Changed for every host:** the two points above, and an option given twice is now a usage error; before, the last one
+  - **Changed for every host:** the three points above, and an option given twice is now a usage error; before, the last one
     won.
   - A `SCOPE …` line stands before the last line. The last line keeps its format.
   - Without `--base` the gate runs as before and prints that no scope was derived. `gate.require_scope: true` refuses that.
@@ -53,11 +54,12 @@ counted and stand in the weekly retro.
 - **Rules:** `method/SLICE_LANE.md` point 3, "Test budget", steps 3 and 7; the gate calls in the slice, dev report and
   review templates. In the Test budget table "never" is now "not due", because a written reason allows a full run at
   every stage. Its numbers and the review classes did not change.
-- **Hosts:** a gate called without `--base` runs the same commands as before; only an option given twice is
-  refused now. The updated templates do pass `--base`; in a host that is not set up, such a call stops when `route.py` is
-  missing and fails a diff with only documents. What a host must add:
+- **Hosts:** a gate called without `--base` runs the same commands as before; only an option given twice and
+  an `&` in the path of the tree or the log folder are refused now. The updated templates do pass `--base`; in a host that is
+  not set up, such a call stops when `route.py` is missing and fails a diff with only documents. What a host must add:
   `docs/slice-lane/adoption.md`, "Test scope from the diff". A host with hand copies re-copies `gate.sh` and `route.py`
   together. Both example configs show the setup, with `require_scope` on.
+- **Laravel profile:** `standards_check` writes `"{tree}"` in quotes. A host with a copy of the profile changes its own.
 - **Tests:** `scripts/slice/tests/test-gate-scope.sh` (new, red first), cases in `scripts/test-acef-slice-route`,
   `scripts/test-acef-detect`, `scripts/test-acef-retro`, `test-schema-types.sh`.
 

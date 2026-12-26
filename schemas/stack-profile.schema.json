@@ -60,7 +60,7 @@
         "standards_check": {
           "type": "string",
           "minLength": 1,
-          "description": "Standards ratchet (usually scripts/standards-check.sh {tree} with stack rules)."
+          "description": "Standards ratchet (usually scripts/standards-check.sh \"{tree}\" with stack rules)."
         }
       }
     },

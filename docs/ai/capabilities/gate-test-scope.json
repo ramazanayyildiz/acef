@@ -48,7 +48,7 @@
     ]
   },
   "limitations": [
-    "The updated templates pass --base. In a host that is not set up, that call exits 2 without route.py and fails a docs-only diff; a call without --base runs the same commands as before.",
+    "The updated templates pass --base. In a host that is not set up, that call exits 2 without route.py and fails a docs-only diff; a call without --base runs the same commands as before, except that an '&' in the path of the tree or the log folder is refused.",
     "No host is covered yet. A host is covered once it has both scripts, risk paths, a test map, scopes on its commands and callers that pass --base; gate.require_scope makes a call without --base an error.",
     "A command without scopes runs in affected and full. A host whose suite command has no scopes still runs the whole suite in an affected gate.",
     "A scope that is full only because the config cannot tell (no risk paths, an unmapped file without a fallback) counts as due, not as needless: 38 of CursorPanel's last 40 merges today. Only the total number of full runs shows them.",
@@ -60,7 +60,7 @@
     "Two gates at once in one tree write the same <name>.log in the default log folder, and the check for zero tests reads it. A gate that runs beside another one needs its own GATE_LOG_DIR.",
     "A deleted or moved test file without a map entry widens the scope like any unmapped file.",
     "A deleted selector is recognised when a map entry or the fallback is exactly the path of a deleted file. One that names a folder which the diff empties, or a deleted file with something behind it (file::case), stays in the list; what happens then depends on the host's runner.",
-    "Placeholders are filled in as plain text and the shell reads the result. A tree path or log folder with a character that has a meaning to the shell is not protected: without quotes, a tree path such as 'a;true' can turn a failing command into a PASS, as before this change; 'a&true' can too; before, sed turned a path with '&' into another path, and a failing command still failed. Hosts write \"{tree}\" in double quotes and keep such characters out of the names of worktrees and log folders. The shipped Laravel profile writes {tree} without quotes.",
+    "Placeholders are filled in as plain text and the shell reads the result. A tree path or log folder with a character that has a meaning to the shell is not protected: without quotes, a tree path such as 'a;true' can turn a failing command into a PASS, as before this change. Only an '&' in one of the two paths is refused (exit 2), also when no command uses the path. Hosts write \"{tree}\" in double quotes and keep such characters out of the names of worktrees and log folders.",
     "The run log is one file per clone on one machine. Gate runs on another machine, runs that never reached a verdict (exit 2, killed) and full suites started without the gate are not in it.",
     "The full_runs detector counts a nightly or batch full run like any other when it was more than the diff asked for; a host raises the threshold for them.",
     "The affected tests are as good as the host's test map: a wrong entry selects the wrong tests and nothing notices before the next full run.",
@@ -71,7 +71,7 @@
     {
       "layer": "tests",
       "ref": "scripts/slice/tests/test-gate-scope.sh",
-      "note": "2026-12-26: committed red first, now 345 checks pass. 51 removals or changes of a rule (gate 28, route and schema 15, counting 8) each turn a case red; six survived the first round because their cases tested another guard, and were fixed."
+      "note": "2026-12-26: committed red first, now 351 checks pass. 51 removals or changes of a rule (gate 28, route and schema 15, counting 8) each turn a case red; six survived the first round because their cases tested another guard, and were fixed."
     },
     {
       "layer": "tests",
@@ -86,7 +86,7 @@
     {
       "layer": "tests",
       "ref": "note:review-round-3",
-      "note": "2026-12-26, coordinator's ruling on PR #50: the reader of shell quoting in gate.sh is out (about 100 lines), placeholders are plain text. Path table: 9 paths, bare and in double quotes, main's gate (50a11656da) measured by the same loop. Every form that worked on main works; in double quotes all 9 arrive. Bare, 'a;true' passes a failing command as on main, and 'a&true' does so now too. Five removals or changes (a failed replacement ignored, an empty command run, a special character in the folder or in the file name of the selector list, sed put back) each turn the case for that rule red."
+      "note": "2026-12-26, coordinator's ruling on PR #50: the reader of shell quoting in gate.sh is out (about 100 lines), placeholders are plain text. Path table: 9 paths, bare and in double quotes, main's gate (50a11656da) measured by the same loop. Every form that worked on main works; in double quotes the 7 without an '&' arrive, and the 2 with one are refused (exit 2). Bare, 'a;true' passes a failing command as on main. Seven removals or changes (the refusal of '&' in the tree path and in the log folder, a failed replacement ignored, an empty command run, a special character in the folder or in the file name of the selector list, sed put back) each turn the case for that rule red."
     },
     {
       "layer": "cli",

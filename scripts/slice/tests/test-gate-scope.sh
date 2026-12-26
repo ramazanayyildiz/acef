@@ -202,9 +202,9 @@ git worktree remove --force "$T/t r#e"
 
 # ---- the path table: {tree} is plain text that sh reads, so quotes around it do what they do in any command
 # Two forms: bare, and in double quotes. Each runs twice: "see" prints what it was given, "red" is the same command and
-# always fails. One sign per form: y = the command got the path itself, - = it got something else or failed, P = the red one
-# passed. Columns: path, main (50a11656da), this gate. TABLE_GATE=<file with main's gate.sh> bash <this file> measures main:
-# its rows then show main's signs.
+# always fails. One sign per form: y = the command got the path itself, - = it got something else, failed or was refused, P =
+# the red one passed. Columns: path, main (50a11656da), this gate. TABLE_GATE=<file with main's gate.sh> bash <this file>
+# measures main: its rows then show main's signs.
 printf '#!/bin/sh\nfor a in "$@"; do printf "got[%%s]" "$a"; done\n' > "$T/cfg/see"
 printf '#!/bin/sh\nexit 1\n' > "$T/cfg/red"; chmod +x "$T/cfg/see" "$T/cfg/red"
 cfg forms 'c["gate"]["commands"]=[{"name":f"{p}-{q}","run":f"\"'"$T"'/cfg/{p}\" "+t} for q,t in (("bare","{tree}"),("quoted","\"{tree}\"")) for p in ("see","red")]'
@@ -224,9 +224,15 @@ a(b):-y:-y
 a;true:Py:Py
 a#b:PP:yy
 a\b:--:-y
-a&b:--:-y
-a&true:--:Py
+a&b:--:--
+a&true:--:--
 EOP
+# an & is refused in both paths that the gate fills in: the tree and the log folder (coordinator's ruling, 2026-12-26)
+git worktree add -q "$T/a&true" code; out=$(bash "$HERE/gate.sh" --config "$T/cfg/forms.json" "$T/a&true" 2>"$T/err")
+check "$?:$out" "2:" "a tree path with &: exit 2, no command ran"; has "$(cat "$T/err")" "the tree has an & in its path" "a tree path with &: says so"
+git worktree remove --force "$T/a&true"
+CFG=std; export GATE_LOG_DIR="$T/logs&true"; g code --base main $D; refused "a log folder with &"; has "$err" "the log folder has an & in its path" "a log folder with &: says so"
+unset GATE_LOG_DIR
 # the reviewer's case, word for word (review round 2, P1)
 cfg quoted 'c["gate"]["commands"]=[{"name":"here","run":"test -d \"{tree}\" && echo here"},{"name":"extra","run":"echo extra","full_only":True}]'
 git worktree add -q "$T/a(b)" code

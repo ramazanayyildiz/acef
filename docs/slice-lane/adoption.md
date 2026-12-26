@@ -108,9 +108,9 @@ Leave `--base` and `--stage` out until the steps are done.
    of a file with one selector per line. The names come from the diff: read the file line by line, as above, and never
    put its content on a command line with `$(cat …)`. The loop starts the test command once per selector; a runner that
    reads a list file is faster. Paths are filled in as plain text and the shell reads the result:
-   write `"{tree}"` in double quotes, and keep characters with a meaning to the shell (`;`, `&`, `|`, `$`, a quote, a
+   write `"{tree}"` in double quotes, and keep characters with a meaning to the shell (`;`, `|`, `$`, a quote, a
    backslash) out of the names of worktrees and log folders. Without quotes, a tree path such as `a;true` can turn a
-   failing command into a PASS.
+   failing command into a PASS. An `&` in either path is refused (exit 2).
 5. **Callers.** `--stage dev` for the developer, the reviewer, the clean-tree re-run and after the merge
    (`--base <merge>^1`); `--stage integration` on the final head before the merge. Commit first: a derived scope on a
    dirty tree is refused, also with `--allow-dirty`.
