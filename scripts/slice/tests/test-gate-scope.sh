@@ -143,15 +143,16 @@ g code --base main --stage review; refused "unknown stage"
 g code --base main $D --scope light; refused "unknown scope"
 g code --base main $D --full --scope affected; refused "--full together with another scope"; has "$err" "cannot stand next to" "--full with another scope: says so"
 g code --scope affected; refused "--scope affected without a base"; has "$err" "--scope affected needs --base" "--scope without a base: says so"
-bad_cfg() { cfg bad "$1"; CFG=bad; g code; refused "$2"; CFG=std; }
-bad_cfg 'A[0]["scopes"]=[]' "empty scopes"
-bad_cfg 'A[0]["scopes"]="docs"' "scopes as a string"
-bad_cfg 'A[0]["scopes"]=["docs","light"]' "unknown word in scopes"
-bad_cfg 'A[0]["scopes"]=["docs","docs"]' "scopes named twice"
-bad_cfg 'A[-1]["scopes"]=["full"]' "full_only together with scopes"
-bad_cfg 'A[2].pop("scopes")' "the selecting command without scopes [\"affected\"]"
-bad_cfg 'A[2]["scopes"]=["affected","full"]' "the selecting command in the full scope"
-bad_cfg 'c["gate"]["require_scope"]="true"' "require_scope as a string"
+# with a base, so that the only thing left to refuse is the config itself; <python> <label> <text of the refusal>
+bad_cfg() { cfg bad "$1"; CFG=bad; g code --base main $D; refused "$2"; has "$err" "$3" "$2: says so"; CFG=std; }
+bad_cfg 'A[0]["scopes"]=[]' "empty scopes" "must be a non-empty list"
+bad_cfg 'A[0]["scopes"]="docs"' "scopes as a string" "must be a non-empty list"
+bad_cfg 'A[0]["scopes"]=["docs","light"]' "unknown word in scopes" "must be a non-empty list"
+bad_cfg 'A[0]["scopes"]=["docs","docs"]' "scopes named twice" "must be a non-empty list"
+bad_cfg 'A[-1]["scopes"]=["full"]' "full_only together with scopes" "write only one of them"
+bad_cfg 'A[2].pop("scopes")' "the selecting command without scopes [\"affected\"]" "the full suite is another command"
+bad_cfg 'A[2]["scopes"]=["affected","full"]' "the selecting command in the full scope" "the full suite is another command"
+bad_cfg 'c["gate"]["require_scope"]="true"' "require_scope as a string" "must be a boolean"
 
 # ---- without --base: as before, and said so
 cfg old 'c.pop("routing"); c["gate"]["commands"]=[{"name":"suite","run":"echo suite"},{"name":"smoke","run":"echo smoke","full_only":True}]'; CFG=old

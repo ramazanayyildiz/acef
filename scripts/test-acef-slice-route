@@ -307,6 +307,7 @@ on("code", () => { put("src/a/x.js", "x\n"); put("docs/a.md", "x\n"); });
 on("risk", () => put("src/pay/x.js", "x\n"));
 on("unmapped", () => { put("lib/x.js", "x\n"); put("src/a/x.js", "x\n"); });
 on("lock", () => put("deps.lock", "x\n"));
+on("lock-and-code", () => { put("deps.lock", "x\n"); put("src/a/x.js", "x\n"); });
 on("list", () => put("requirements-dev.txt", "x\n"));
 on("to-docs", () => mv("src/a/moved.js", "docs/moved.js"));
 on("from-risk", () => mv("src/pay/rate.js", "src/a/rate.js"));
@@ -359,6 +360,7 @@ assert.equal(sc.test_scope, "full"); assert.match(sc.test_scope_reason, /routing
 assert.equal(scopeOf("docs", "integration", scopeCfg("norisk", { risk_paths: {} })).test_scope, "docs", "documents carry no risk fact");
 // "only documents changed" means every changed path, on both sides of a move, is a document
 assert.equal(scopeOf("lock").test_scope, "full", "a file left out of the size count is still a changed file");
+assert.deepEqual(scopeOf("lock-and-code").unmapped, ["deps.lock"], "mapped code beside it does not hide a lock file");
 assert.equal(scopeOf("list").test_scope, "full", "a dependency list named .txt is no document");
 sc = scopeOf("to-docs");
 assert.equal(sc.test_scope, "affected", "code moved into docs/ is a removed code file"); assert.deepEqual(sc.affected_tests, ["spec/a"]);
