@@ -197,7 +197,11 @@ g code --base main $D; check "$rc:$(cat "$GATE_LOG_DIR/tests-affected.log")" "0:
 GATE_LOG_DIR="$T/x\$(touch PWNED)"
 g code --base main $D; check "$rc:$(cat "$GATE_LOG_DIR/tests-affected.log")" "0:ran[spec/a]" "log folder that reads like shell code: the selectors arrive"
 [ -e PWNED ] && check 1 0 "nothing was executed from the path" || check 0 0 "nothing was executed from the path"
-rm -f PWNED; unset GATE_LOG_DIR
+rm -f PWNED; GATE_LOG_DIR="$T/a
+b"
+g code --base main $D; check "$rc:$ran" "1:links lint tests-affected " "log folder with a line break: that command is a FAIL, the others run"
+has "$out" "FAIL tests-affected 0s not run: {affected_tests_file} is '" "log folder with a line break: not run"; has "$out" "a line break cannot stand in a command" "log folder with a line break: says so"
+unset GATE_LOG_DIR
 git checkout -q main; git worktree add -q "$T/t r#e" code
 cfg tree 'c["gate"]["commands"]=[{"name":"here","run":"test \"{tree}\" = \"$(pwd -P)\""}]'
 out=$(bash "$HERE/gate.sh" --config "$T/cfg/tree.json" "$T/t r#e" 2>&1); check "$?" 0 "{tree} with a space and # is the tree"
@@ -213,9 +217,9 @@ python3 - "$T/cfg" <<'PY'
 import json, sys
 FORMS = ["P {tree}", 'P "{tree}"', "P '{tree}'",                                          # bare, double quotes, single quotes
          'bash -c "P {tree}"', "bash -c \"P '{tree}'\"", 'bash -c "P \\"{tree}\\""',        # a script in double quotes: bare, '', "" in it
-         "bash -c 'P {tree}'", "bash -c 'P \"{tree}\"'",                                    # a script in single quotes: bare, "" in it
-         "bash -euo pipefail -c 'P \"$1\"' _ \"{tree}\"", 'sh P -c "{tree}"',                # an argument next to a script, and a -c of another program
-         'eval "P {tree}"', 'x="$(P "{tree}")" && printf %s "$x"', 'x=`P "{tree}"` && printf %s "$x"']
+         "bash -c 'P {tree}'", "bash -euo pipefail -c 'P \"{tree}\"'",                      # a script in single quotes: bare, "" in it
+         "bash -c 'P \"$1\"' _ \"{tree}\"", 'eval :; sh P -c "{tree}"',                       # an argument next to a script, and a -c of another program
+         'if true; then eval "P {tree}"; fi', 'x="$(P "{tree}")" && printf %s "$x"', 'x=`P "{tree}"` && printf %s "$x"', 'x="${E:-{tree}/y}" && P "${x%/y}"']
 json.dump({"gate": {"commands": [{"name": f"{p}-{i}", "run": f.replace("P", f"{sys.argv[1]}/{p}")}
                                  for i, f in enumerate(FORMS) for p in ("see", "red")]}}, open(sys.argv[1] + "/forms.json", "w"))
 PY
@@ -235,24 +239,27 @@ PY
 }
 git checkout -q main
 while IFS=: read -r p main; do
-    check "$(row "$p")" "yyyyyyyyyyyyy" "path table, $p (main: $main)"
+    check "$(row "$p")" "yyyyyyyyyyyyyy" "path table, $p (main: $main)"
 done <<'EOP'
-plain:yyyyyyyyyyyyy
-a b:-yy-yy-yyy-yy
-a(b):-yy-yy-yyy-yy
-a&b:-------------
-a&true:-------------
-a;true:PyyPyyPyyyPyy
-a#b:PPPPPPPPPPPPP
-a #b:PPPPPPPPPPPPP
-a'b:-y---y--yy-yy
-a"b:--y----------
-a$b:--y----------
-a\b:-------------
-öç:yyyyyyyyyyyyy
-a*[b]{c,d}|true:PyyPyyPyyyPyy
-$(touch PWNED)`touch PWNED`'";true #\:PPPPPPPPPPPPP
+plain:yyyyyyyyyyyyyy
+a b:-yy-yy-yyy-yyy
+a(b):-yy-yy-yyy-yyy
+a&b:--------------
+a&true:--------------
+a;true:PyyPyyPyyyPyyy
+a#b:PPPPPPPPPPPPPP
+a #b:PPPPPPPPPPPPPP
+a'b:-y---y--yy-yy-
+a"b:--y-----------
+a$b:--y-----------
+a\b:--------------
+öç:yyyyyyyyyyyyyy
+a*[b]{c,d}|true:PyyPyyPyyyPyy-
+$(touch PWNED)`touch PWNED`'";true #\:PPPPPPPPPPPPPP
 EOP
+cfg torn 'c["gate"]["commands"]=[{"name":"torn","run":"bash -c \"echo {tree} {tr\"ee}"}]'
+git worktree add -q "$T/a b" code; out=$(bash "$HERE/gate.sh" --config "$T/cfg/torn.json" "$T/a b" 2>&1); check "$?" 1 "a script with a placeholder in pieces: FAIL"
+has "$out" "FAIL torn 0s not run: the gate cannot tell how the shell reads a placeholder" "a script with a placeholder in pieces: says so"; git worktree remove --force "$T/a b"
 # the reviewer's case, word for word
 cfg quoted 'c["gate"]["commands"]=[{"name":"here","run":"test -d \"{tree}\" && echo here"},{"name":"extra","run":"echo extra","full_only":True}]'
 git worktree add -q "$T/a(b)" code

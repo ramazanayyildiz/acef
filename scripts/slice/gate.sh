@@ -24,9 +24,10 @@
 # Two gates in one tree at the same time write the same <name>.log: give each its own GATE_LOG_DIR.
 #
 # Placeholders in "run": {{<key>}} (stack profile, expanded first), then {tree} (absolute tree path) and {port}
-# (GATE_PORT, required only if a command uses it). A path is put in as it is. One with a character that has a meaning to
-# the shell ($ ` " ' \ ; & | < > ( ) * ? [ ] { } a control character, or # after a space) makes that command a FAIL,
-# quoted or not. A space is allowed; the command then needs the placeholder in double quotes.
+# (GATE_PORT, required only if a command uses it). A path reaches the command as one piece of data, whatever is in it: it
+# is written with the quoting of the place it stands in (bare, "...", '...', $(...)), and once more when that place is the
+# script of "bash -c" or an argument of eval. An ordinary path is put in as plain text. Not covered: text that another
+# program hands to a shell (ssh, su -c, make, a pipe into sh); the path is plain text there. A line break in a path: FAIL.
 # Stack profile (stacks/<stack>/profile.json, "placeholders": {key: command}): --profile, else env SLICE_STACK_PROFILE,
 # else "stack_profile" in slice-method.json (relative to the config file's directory). A {{key}} that no profile
 # defines (or defines empty), a key that is not lower snake_case, malformed braces ({{{key}}}, unbalanced {{ or }}),
@@ -59,7 +60,9 @@
 # Before the last line: SCOPE <scope> stage=<stage> derived=<scope> base=<ref>@<sha7> why=<route.py's reason> [reason=<text>]
 # Every run that reaches a verdict adds one JSON line to <git common dir>/acef/gate-runs.jsonl (shared by all worktrees,
 # never committed; read by the full_runs detector). "full_started" there: in a full run, a command that runs in no other
-# scope started (or any command, when the config has none like that). A failed write warns on stderr and changes nothing.
+# scope started (or any command, when the config has none like that): its log was open and the tree could be entered. A
+# command that got no further is a FAIL "not run", and nothing of an older log is printed. A failed write of this line warns
+# on stderr and changes nothing.
 # Requires: bash, git, python3 (reads JSON with -I, no third-party modules).
 set -u
 
@@ -324,20 +327,101 @@ fi
 if [ "$RUNS" = affected ] && [ "$KNOWN" != 1 ] && printf '%s\n' "$PARSED" | grep -Fq '{affected_tests_file}'; then
     [ "$SCOPED" = 1 ] || die2 "a gate command runs the affected tests: pass --base <ref> and --stage dev|integration so that they can be derived"
     [ "$UNMAPPED" != - ] || die2 "no affected test exists for this diff ($WHY); drop --scope affected"
-    die2 "the affected tests are unknown: add a routing.test_map entry for $UNMAPPED, or set routing.test_map_fallback (the wider set for files without an entry). A full run instead (--scope full with a --reason) is counted as more than what is due"
+    die2 "the affected tests are unknown: add a routing.test_map entry for $UNMAPPED, or a routing.test_map_fallback that this diff does not delete (the wider set for files without an entry). A full run instead (--scope full with a --reason) is counted as more than what is due"
 fi
 
-expand() { # <run>: fills in {tree}, {port} and {affected_tests_file} in one pass, as plain text; exit 1 = it could not
+expand() { # <run>: fills in {tree}, {port} and {affected_tests_file}; exit 1 with the reason on stdout = it could not
     python3 -I - "$1" "$TREE" "${GATE_PORT:-}" "$SELFILE" <<'PY'
-import os, re, sys
+import itertools, os, re, shlex, sys
 run, *values = sys.argv[1:]
 values = dict(zip(("tree", "port", "affected_tests_file"), values))
+HOLE = re.compile(r"\{(tree|port|affected_tests_file)\}")
+PLAIN = re.compile(r"[\w@%+=:,./\u0080-\U0010ffff-]+")   # means itself to a shell, with and without quotes
+# how any other value is written, by what it stands in, so that the shell reads back exactly the value
+WRITE = {"": shlex.quote, "'": lambda v: v.replace("'", "'\\''"),
+         '"': lambda v: re.sub(r'([$`"\\])', r"\\\1", v), "`": lambda v: re.sub(r"([$`\\])", r"\\\1", v),
+         "${": lambda v: '"' + WRITE['"'](v) + '"'}   # in "${x:-here}" a bare } or ' of the value would count
+def refuse(why):
+    sys.stdout.buffer.write(os.fsencode(why)); sys.exit(1)
+def is_script(words):
+    """Is the next word of this command shell text again: the script of "bash -c", or an argument of eval?"""
+    command = [w for w in words if not re.fullmatch(r"\w+=.*|if|then|elif|else|while|until|do|time|command|!|\{", w)]
+    if command[:1] == ["eval"]:
+        return True
+    for i, w in enumerate(words):
+        if os.path.basename(w) in ("sh", "bash", "dash", "ash", "ksh", "zsh"):
+            script, options = False, iter(words[i + 1:])
+            for o in options:
+                if o[:1] not in ("-", "+"):
+                    break   # a script file, or the script itself: what follows are its arguments
+                script = script or bool(re.fullmatch(r"-[A-Za-z]*c[A-Za-z]*", o))
+                if re.fullmatch(r"[-+][A-Za-z]*[oO]", o):
+                    next(options, None)   # -o <name>
+            else:
+                if script:
+                    return True
+    return False
+def scan(text):
+    """For each placeholder in a shell text: what it stands in (a key of WRITE each), innermost first."""
+    holes, stack, i = [], [], 0
+    def push(end):   # a text of its own: the whole, (...), $(...), ${...} or `...`
+        stack.append({"end": end, "quote": "", "words": [], "word": None, "holes": []})
+    def add(part):
+        stack[-1]["word"] = (stack[-1]["word"] or "") + part
+    def end_word():
+        f = stack[-1]
+        if f["holes"] and is_script(f["words"]):
+            inner = scan(f["word"])
+            if len(inner) != len(f["holes"]):
+                refuse("the gate cannot tell how the shell reads a placeholder in this command")
+            for hole, more in zip(f["holes"], inner):
+                holes[hole][:0] = more
+        if f["word"] is not None:
+            f["words"].append(f["word"])
+        f["word"], f["holes"] = None, []
+    push("")
+    while i < len(text):
+        f, c, m = stack[-1], text[i], HOLE.match(text, i)
+        quote = next(g["quote"] for g in reversed(stack) if g["quote"] or g["end"] != "}")   # ${...} keeps the quotes around it
+        if m:
+            f["holes"].append(len(holes)); add(m.group())
+            holes.append(["${" if quote and not f["quote"] else quote] + ["`" for g in stack if g["end"] == "`"])
+            i = m.end(); continue
+        i += 1
+        if quote == "'":
+            if c == "'": f["quote"] = ""
+            else: add(c)
+        elif c == "\\" and i < len(text) and not HOLE.match(text, i):
+            add(text[i] if not quote or text[i] in '$`"\\' else c + text[i]); i += 1
+        elif c == "`" and any(g["end"] == "`" for g in stack):
+            while stack[-1]["end"] != "`":
+                stack.pop()
+            end_word(); stack.pop()
+        elif c == "`": add(c); push("`")
+        elif c == "$" and text[i:i + 1] in ("(", "{"): add(c); push(")" if text[i] == "(" else "}"); i += 1
+        elif c == f["end"] and not f["quote"]: end_word(); stack.pop()
+        elif c == '"': f["quote"] = "" if f["quote"] else c; add("")
+        elif quote: add(c)
+        elif c == "'": f["quote"] = c; add("")
+        elif c in " \t<>": end_word()
+        elif c in ";&|()" and f["end"] != "}":
+            end_word(); f["words"] = []
+            if c == "(": push(")")
+        else: add(c)
+    while stack:
+        end_word(); stack.pop()
+    return holes
+# a command whose values are all plain is not even looked at: plain text replacement, as it always was
+odd = any(v and not PLAIN.fullmatch(v) for v in values.values())
+places = iter(scan(run)) if odd else itertools.repeat([])
 def fill(m):
     v = values[m.group(1)]
-    if not v or re.search(r"""[$`"'\\;&|<>()*?\[\]{}\x00-\x1f\x7f]|\s#""", v):
-        sys.exit(f"{m.group(0)} is {ascii(v)}; a part of it has a meaning to the shell, or it is empty")
+    if not v or "\n" in v:
+        refuse(f"{m.group(0)} is {ascii(v)}: " + ("a line break cannot stand in a command" if v else "empty"))
+    for place in next(places):
+        v = WRITE[place](v)
     return v
-sys.stdout.buffer.write(os.fsencode(re.sub(r"\{(tree|port|affected_tests_file)\}", fill, run)))
+sys.stdout.buffer.write(os.fsencode(HOLE.sub(fill, run)))
 PY
 }
 run_with_timeout() { # <seconds> <cmd>; 0 seconds = no timeout
@@ -359,15 +443,16 @@ while IFS="$(printf '\t')" read -r NAME SCOPES TMO _CLEAN ALLOWEMPTY RUN; do
     case "$RUN" in
         *"{port}"*) if [ -z "${GATE_PORT:-}" ]; then printf 'SKIP %s (needs GATE_PORT)\n' "$NAME"; SKIPN=$((SKIPN + 1)); continue; fi;;
     esac
-    CMD=$RUN
-    case "$RUN" in *"{tree}"*|*"{port}"*|*"{affected_tests_file}"*)
-        CMD=$(expand "$RUN" 2>"$LOGDIR/$NAME.log") && [ -n "$CMD" ] || {
-            printf 'FAIL %s 0s not run: %s\n' "$NAME" "$(tail -n 1 "$LOGDIR/$NAME.log")"; FAILN=$((FAILN + 1)); continue; };;
-    esac
+    # A command has started once its log is open (so what stands in it is of this run) and the tree can be entered.
+    STARTED=0; WHYNOT="cannot write $LOGDIR/$NAME.log"; CMD=$RUN; T0=$(date +%s)
+    {
+        case "$RUN" in *"{tree}"*|*"{port}"*|*"{affected_tests_file}"*) CMD=$(expand "$RUN") || { WHYNOT=${CMD:-its placeholders could not be filled in}; CMD=""; };; esac
+        if [ -z "$CMD" ]; then printf '%s\n' "$WHYNOT"
+        elif ! ( cd "$TREE" ); then WHYNOT="cannot enter $TREE"
+        else STARTED=1; ( cd "$TREE" && run_with_timeout "$TMO" "$CMD" ); RC=$?; fi
+    } >"$LOGDIR/$NAME.log" 2>&1 </dev/null
+    if [ "$STARTED" != 1 ]; then printf 'FAIL %s 0s not run: %s\n' "$NAME" "$WHYNOT"; FAILN=$((FAILN + 1)); continue; fi
     if [ "$RUNS" = full ] && { [ "$SCOPES" = full ] || [ "$ONLYFULL" -eq 0 ]; }; then FULLSTARTED=1; fi
-    T0=$(date +%s)
-    ( cd "$TREE" && run_with_timeout "$TMO" "$CMD" ) >"$LOGDIR/$NAME.log" 2>&1 </dev/null
-    RC=$?
     DT=$(( $(date +%s) - T0 ))
     ZTRC=1
     if [ "$RC" -eq 0 ] && [ "$ALLOWEMPTY" != 1 ]; then zero_tests "$LOGDIR/$NAME.log"; ZTRC=$?; fi
