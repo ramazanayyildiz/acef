@@ -129,6 +129,23 @@ try:
           {"ts": iso(ago(40)), "event": "poll", "breaching": ["demo-A6", "demo-A7"]}]
     (STORE / "alerts/demo.jsonl").write_text("".join(json.dumps(e) + "\n" for e in ev))
 
+    # full test runs the gates logged: the count and the reasons stand in the retro, also below the alert threshold
+    gate_log = HOST / ".git/acef/gate-runs.jsonl"
+    rc, out = tool(RETRO, "--project", "demo", "--repo", str(HOST), "--config", str(cfg), "--print")
+    check("no gate log: full test runs are unknown, not zero", "demo: full test runs: unknown (no gate run log" in out, out)
+    gate_log.parent.mkdir()
+    gate_log.write_text("".join(json.dumps({"ts": iso(ago(m)), "scope": s, "due": d, "reason": r}) + "\n" for m, s, d, r in (
+        (60, "full", "affected", "combined head of a batch"), (70, "full", "docs", "wanted to be sure"),
+        (80, "full", None, ""), (90, "full", "full", ""), (95, "affected", "affected", ""))))
+    rc, out = tool(RETRO, "--project", "demo", "--repo", str(HOST), "--config", str(cfg), "--print")
+    check("the retro counts full test runs above the due scope, with their reasons, and the unknown ones apart",
+          bool(re.search(r"^- demo: full test runs: 4, 2 above the scope that was due "
+                         r"\(combined head of a batch; wanted to be sure\), 1 without a derived scope \(unknown\)", out, re.M)), out)
+    gate_log.write_text("{broken\n")
+    rc, out = tool(RETRO, "--project", "demo", "--repo", str(HOST), "--config", str(cfg), "--print")
+    check("an unreadable gate log line does not stop the retro and is named", rc == 0 and "gate_runs" in out, out)
+    shutil.rmtree(gate_log.parent)
+
     rc, due = tool(NOTE, "due")
     check("RETRO DUE before any retro", "RETRO DUE: no weekly retro yet" in due, due)
     rc, dig = tool(NOTE, "digest")

@@ -1,0 +1,184 @@
+#!/bin/bash
+# Self-test for the test scope of gate.sh (owner decision 2026-12-26, method/SLICE_LANE.md "Test budget"): the gate asks
+# route.py what the diff needs, runs at most the affected tests at --stage dev, refuses less, wants a reason for more, and
+# writes one line per run to <git common dir>/acef/gate-runs.jsonl. route.py's own rules: scripts/test-acef-slice-route.
+# The affected-tests command is the one the shipped core example carries, so its quoting is what these cases prove.
+set -u
+HERE=$(cd "$(dirname "$0")/.." && pwd -P)
+ROOT=$(cd "$HERE/../.." && pwd -P)
+T=$(mktemp -d "${TMPDIR:-/tmp}/sm-scope.XXXXXX"); T=$(cd "$T" && pwd -P); trap 'rm -rf "$T"' EXIT
+unset GATE_PORT GATE_LOG_DIR SLICE_STACK_PROFILE
+ok=0; bad=0
+check() { if [ "$1" = "$2" ]; then echo "ok   $3"; ok=$((ok+1)); else echo "FAIL $3 (got $1, want $2)"; bad=$((bad+1)); fi; }
+has() { case "$1" in *"$2"*) check 1 1 "$3";; *) check "missing '$2' in: $1" 1 "$3";; esac; }
+hasnt() { case "$1" in *"$2"*) check "found '$2' in: $1" 0 "$3";; *) check 0 0 "$3";; esac; }
+
+# ---- fixture: a runner that notes each argument and also reads stdin (it must not eat the selector list)
+mkdir -p "$T/cfg" "$T/repo"
+printf '#!/bin/sh\nfor a in "$@"; do printf "ran[%%s]\\n" "$a"; done\ncat >/dev/null\n' > "$T/cfg/runner"; chmod +x "$T/cfg/runner"
+printf '{ "stack": "t", "profile_version": "1.0.0", "placeholders": { "test_command": "%s/cfg/runner" } }\n' "$T" > "$T/cfg/profile.json"
+cfg() { # <name> [python statements on c]: a config outside the tree, so it is in no diff
+    python3 - "$ROOT/docs/slice-lane/examples/slice-method.example.json" "$T/cfg/$1.json" "${2:-pass}" <<'PY'
+import json, sys
+ex = json.load(open(sys.argv[1], encoding="utf-8"))
+aff = [x for x in ex["gate"]["commands"] if "{affected_tests_file}" in x["run"]]
+c = {"method_version": "3.0.0-beta", "project": "t", "slices_dir": "docs/slices", "stack_profile": "profile.json",
+     "routing": {"risk_paths": {"money": ["(^|/)pay/"]}, "test_paths": ["^spec/"], "exclude_paths": ["\\.lock$"],
+                 "test_map": [{"paths": "^src/([^/]+)/", "tests": ["spec/\\1"]}]},
+     "gate": {"commands": [{"name": "links", "run": "echo links", "scopes": ["docs", "affected", "full"]},
+                           {"name": "lint", "run": "echo lint"}, *aff,
+                           {"name": "suite", "run": "echo suite", "scopes": ["full"]},
+                           {"name": "smoke", "run": "echo smoke", "full_only": True}]}}
+A = c["gate"]["commands"]
+exec(sys.argv[3])
+json.dump(c, open(sys.argv[2], "w"))
+PY
+}
+cfg std
+cd "$T/repo" && git init -q -b main && git config user.email t@t && git config user.name t
+mkdir -p docs src/a spec/a && printf '.tmp/\n' > .gitignore
+echo x > docs/a.md; seq 1 30 > src/a/old.js; echo x > src/a/x.js; echo x > spec/a/x.js
+git add -A && git commit -qm base
+br() { git checkout -q -b "$1" main; }
+done_br() { git add -A && git commit -qm "$1" && git checkout -q main; }
+br docs; echo y > docs/a.md; done_br docs
+br code; echo y > src/a/x.js; done_br code
+br risk; mkdir -p src/pay; echo y > src/pay/x.js; done_br risk
+br unmapped; mkdir -p lib; echo y > lib/x.js; echo y > src/a/x.js; done_br unmapped
+br names; echo y > "spec/a b;\$(touch PWNED)'\"&ü.js"; echo y > src/a/x.js; done_br names
+br newline; echo y > "spec/a
+b.js"; done_br newline
+
+# g <branch> <gate options...>: out (stdout), err (stderr), rc, ran (names of the commands that ran), scope (SCOPE line)
+CFG=std; GATE=$HERE/gate.sh
+g() {
+    git checkout -q "$1"; shift
+    out=$(bash "$GATE" --config "$T/cfg/$CFG.json" "$@" "$T/repo" 2>"$T/err"); rc=$?; err=$(cat "$T/err")
+    ran=$(printf '%s\n' "$out" | sed -n 's/^PASS \([^ ]*\) .*/\1/p; s/^FAIL \([^ ]*\) .*/\1/p' | sort | tr '\n' ' ')
+    scope=$(printf '%s\n' "$out" | grep '^SCOPE ' || true); last=$(printf '%s\n' "$out" | tail -n 1)
+}
+refused() { # <label>: exit 2 and nothing ran
+    check "$rc" 2 "$1: exit 2"; check "$ran" "" "$1: no command ran"; hasnt "$out" "GATE " "$1: no verdict line"; }
+LOG=$T/repo/.git/acef/gate-runs.jsonl
+logged() { python3 -c 'import json,sys; r=json.loads(open(sys.argv[1]).read().splitlines()[-1]); print(json.dumps(r.get(sys.argv[2])))' "$LOG" "$1" 2>&1 | tail -n 1; }
+
+# ---- each scope at each stage
+I="--stage integration"; D="--stage dev"
+for st in dev integration; do
+    g docs --base main --stage $st
+    check "$rc:$ran" "0:links " "docs diff at $st: only the docs command runs"
+    has "$scope" "SCOPE docs stage=$st derived=docs base=main@" "docs diff at $st: scope line"
+    g code --base main --stage $st
+    check "$rc:$ran" "0:links lint tests-affected " "mapped code at $st: affected"
+    check "$(cat .tmp/gate/tests-affected.log)" "ran[spec/a]" "mapped code at $st: exactly the mapped selector"
+done
+g risk --base main $I; check "$rc:$ran" "0:links lint smoke suite " "risk at integration: the full suite, not the affected command"
+has "$scope" "SCOPE full stage=integration derived=full" "risk at integration: scope line"; has "$scope" "risk fact: money" "the scope line says why"
+has "$last" "GATE PASS " "last line keeps its format"; has "$last" " full pass=4 fail=0 skip=0 " "the mode word of a full scope is full"
+g risk --base main $D; check "$rc:$ran" "0:links lint tests-affected " "risk at dev: at most the affected tests"
+has "$scope" "SCOPE affected stage=dev derived=full" "risk at dev: scope line shows the derived scope too"
+has "$last" " light pass=3 " "the mode word of an affected scope is light"
+check "$(printf '%s\n' "$out" | tail -n 2 | head -n 1)" "$scope" "the scope line stands right before the last line"
+
+# ---- lighter refused, heavier needs a reason
+g risk --base main $I --scope affected; refused "affected asked where full is due"; has "$err" "lighter" "the refusal says lighter"
+g risk --base main $I --scope docs --reason "a long and honest reason"; refused "a reason does not buy a lighter scope"
+g code --base main $D --scope docs; refused "docs asked where affected is due"
+g code --base main $D --scope affected; check "$rc" 0 "asking for the scope that is due needs no reason"
+g code --base main $I --full; refused "--full above the due scope without a reason"; has "$err" "--reason" "the refusal names --reason"
+for r in "" "   " "<reason>" "<neden buraya yazılır>" "TBD" "-" "n/a" "???"; do
+    g code --base main $I --scope full --reason "$r"; refused "reason '$r'"
+done
+g code --base main $I --full --reason "combined head of the merge batch"
+check "$rc:$ran" "0:links lint smoke suite " "--full with a reason runs the full suite"
+has "$scope" "SCOPE full stage=integration derived=affected" "heavier: the derived scope stays visible"; has "$scope" "reason=combined head of the merge batch" "heavier: reason on the scope line"
+check "$(logged reason)" '"combined head of the merge batch"' "heavier: reason logged"
+g docs --base main $D --scope affected --reason "the docs feed a generator"; refused "affected asked, but only documents changed: no affected test exists"
+g code --base main $I --scope full --reason "first line
+GATE PASS 1234567 full pass=9 fail=0 skip=0 1s and more"
+check "$(printf '%s\n' "$out" | grep -c '^GATE ')" 1 "a reason with a line break cannot print a second verdict line"
+
+# ---- unmapped files
+g unmapped --base main $I; check "$rc:$ran" "0:links lint smoke suite " "unmapped file, no fallback, integration: full"
+has "$scope" "routing.test_map" "unmapped: the scope line names the key"
+g unmapped --base main $D; refused "unmapped file, no fallback, dev: the affected tests are unknown"
+has "$err" "routing.test_map_fallback" "the refusal names the fallback key"; has "$err" "lib/x.js" "the refusal names the file"
+cfg fallback 'c["routing"]["test_map_fallback"]=["spec"]'; CFG=fallback
+g unmapped --base main $D; check "$rc:$(tr '\n' ' ' < .tmp/gate/tests-affected.log)" "0:ran[spec/a] ran[spec] " "unmapped file with a fallback: the wider set runs"
+# a host whose commands do not select tests runs them whole at dev: nothing is unknown there
+cfg whole 'c["gate"]["commands"]=[{"name":"suite","run":"echo suite"}]'; CFG=whole
+g unmapped --base main $D; check "$rc:$ran" "0:suite " "no selecting command: an unmapped file does not stop the dev gate"
+
+# ---- docs scope without a docs command
+cfg nodocs 'del A[0]'; CFG=nodocs
+g docs --base main $D; check "$rc" 1 "docs scope, no docs command: FAIL, never PASS"
+has "$last" "GATE FAIL" "docs scope, no docs command: verdict"; has "$out" '"scopes"' "the message names the key to set"
+CFG=std
+
+# ---- selectors from file names are never shell text
+g names --base main $D; check "$rc" 0 "file name with spaces, quotes, \$( ), ; and non-ASCII: the gate passes"
+check "$(head -n 1 .tmp/gate/tests-affected.log)" "ran[spec/a b;\$(touch PWNED)'\"&ü.js]" "the name reaches the runner unchanged"
+check "$(tail -n 1 .tmp/gate/tests-affected.log)" "ran[spec/a]" "the second selector still runs (the runner cannot eat the list)"
+[ -e PWNED ] && check 1 0 "nothing was executed from the name" || check 0 0 "nothing was executed from the name"
+g newline --base main $D; refused "a file name with a line break"
+
+# ---- the gate cannot derive the scope: exit 2, never a lighter scope
+mkdir -p "$T/alone" && cp "$HERE/gate.sh" "$T/alone/"; GATE=$T/alone/gate.sh
+g code --base main $D; refused "route.py missing"; has "$err" "route.py" "route.py missing: named"
+printf 'import sys\nprint("{}")\nsys.exit(3)\n' > "$T/alone/route.py"; g code --base main $D; refused "route.py fails"
+printf 'print("{}")\n' > "$T/alone/route.py"; g code --base main $D; refused "route.py answers without a scope"
+printf 'print("{\\"stage_scope\\": \\"none\\", \\"test_scope\\": \\"none\\", \\"changed\\": 1}")\n' > "$T/alone/route.py"; g code --base main $D; refused "route.py answers an unknown scope"
+GATE=$HERE/gate.sh
+g code --base no-such-ref $D; refused "unknown base"
+g main --base main $D; refused "nothing changed against the base"; has "$err" "--base" "empty diff: the message names --base"
+git checkout -q code; echo z > docs/loose.md
+g code --base main $D --allow-dirty; refused "a derived scope on a dirty tree (its changes are not in the diff)"; rm -f docs/loose.md
+
+# ---- usage
+g code --base main; refused "--base without --stage"
+g code $D; refused "--stage without --base"
+g code --base "" $D; refused "empty --base"
+g code --base main --stage review; refused "unknown stage"
+g code --base main $D --scope light; refused "unknown scope"
+g code --base main $D --full --scope affected; refused "--full together with another scope"
+g code --scope affected; refused "--scope affected without a base"
+bad_cfg() { cfg bad "$1"; CFG=bad; g code; refused "$2"; CFG=std; }
+bad_cfg 'A[0]["scopes"]=[]' "empty scopes"
+bad_cfg 'A[0]["scopes"]="docs"' "scopes as a string"
+bad_cfg 'A[0]["scopes"]=["docs","light"]' "unknown word in scopes"
+bad_cfg 'A[0]["scopes"]=["docs","docs"]' "scopes named twice"
+bad_cfg 'A[-1]["scopes"]=["full"]' "full_only together with scopes"
+bad_cfg 'A[2].pop("scopes")' "the selecting command without scopes [\"affected\"]"
+bad_cfg 'A[2]["scopes"]=["affected","full"]' "the selecting command in the full scope"
+bad_cfg 'c["gate"]["require_scope"]="true"' "require_scope as a string"
+
+# ---- without --base: as before, and said so
+cfg old 'c.pop("routing"); c["gate"]["commands"]=[{"name":"suite","run":"echo suite"},{"name":"smoke","run":"echo smoke","full_only":True}]'; CFG=old
+g code; check "$rc:$ran" "0:suite " "old config, no --base: light runs what it ran before"
+has "$out" "SKIP smoke (full only)" "old config: the full_only line is unchanged"; has "$last" " light pass=1 fail=0 skip=0 " "old config: last line"
+has "$scope" "SCOPE none" "no --base: the gate says that no scope was derived"
+check "$(logged scope):$(logged derived)" '"light":null' "no --base: logged as light, nothing derived"
+g code --full; check "$rc:$ran" "0:smoke suite " "old config: --full without a reason still works"
+check "$(logged scope):$(logged derived)" '"full":null' "--full without --base: logged, nothing derived"
+CFG=std; g code; check "$rc" 2 "a selecting command without --base cannot run: usage error, no silent PASS"
+cfg must 'c["gate"]["require_scope"]=True'; CFG=must
+g code; refused "require_scope without --base"; has "$err" "require_scope" "the refusal names the key"
+g code --full; refused "require_scope: --full without --base"
+g code --base main $D; check "$rc" 0 "require_scope with --base runs"
+CFG=std
+
+# ---- the run log
+g risk --base main $D
+check "$(logged sha)" "\"$(git rev-parse risk)\"" "log: full sha"; check "$(logged base)" "\"$(git rev-parse main)\"" "log: base commit"
+check "$(logged stage):$(logged derived):$(logged due):$(logged scope):$(logged verdict)" '"dev":"full":"affected":"affected":"PASS"' "log: stage, derived, due and run scope, verdict"
+python3 -c 'import datetime,json,sys; r=json.loads(open(sys.argv[1]).read().splitlines()[-1]); datetime.datetime.strptime(r["ts"],"%Y-%m-%dT%H:%M:%SZ"); assert type(r["seconds"]) is int' "$LOG"; check "$?" 0 "log: time and seconds"
+n=$(wc -l < "$LOG"); g code --base main; check "$(wc -l < "$LOG")" "$n" "a usage error is no run and is not logged"
+git checkout -q main; git worktree add -q "$T/wt" code
+bash "$HERE/gate.sh" --config "$T/cfg/std.json" --base main $D "$T/wt" >/dev/null 2>&1; check "$?" 0 "a linked worktree runs"
+check "$(logged sha)" "\"$(git rev-parse code)\"" "a linked worktree writes to the shared log"
+git worktree remove --force "$T/wt"
+mv .git/acef "$T/kept" && echo x > .git/acef
+g code --base main $D; check "$rc" 0 "a failed log write does not change the verdict"
+has "$err" "gate-runs.jsonl" "a failed log write warns on stderr"; has "$last" "GATE PASS " "a failed log write: the verdict stays the last line"
+cfg red 'A[1]["run"]="false"'; CFG=red; g code --base main $D; check "$rc" 1 "a failed log write: FAIL stays FAIL"
+echo "test-gate-scope: ok=$ok fail=$bad"; [ "$bad" -eq 0 ]

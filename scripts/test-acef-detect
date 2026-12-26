@@ -1117,6 +1117,50 @@ try:
           bool(re.search(r"NEW \[evidence_ratio\] ratio .*1 of \d+ merges .*worst: WORK-60 400:10 \(40\.0:1\)", o)), o)
     check("evidence_ratio leaves out a merge under 3:1, tests excluded", "WORK-61" not in o.split("worst:")[-1], o)
     check("evidence_ratio leaves a merge without code lines unjudged", "not judged: " in o and "WORK-3" in o, o)
+    # ------------------------------------------------------------ full_runs: full suites above the scope that was due
+    runs_log = HOST / ".git/acef/gate-runs.jsonl"
+    gfr = det_cfg("gfr", {})
+
+    def gate_rows(*rows):
+        """(minutes ago, scope that ran, scope that was due or None without --base, reason)"""
+        put(runs_log, "".join(json.dumps({"ts": iso(ago(m)), "sha": "a" * 40, "stage": due and "integration",
+                                          "derived": due, "due": due, "scope": scope, "reason": reason,
+                                          "verdict": "PASS", "seconds": 60}) + "\n" for m, scope, due, reason in rows))
+
+    needless = [(60 * n, "full", "affected", f"why number {n}") for n in range(1, 5)]
+    others = [(30, "full", None, ""), (40, "full", "full", ""), (50, "affected", "affected", ""), (55, "light", None, ""),
+              (9 * 24 * 60, "full", "affected", "last week")]
+    rc, o = run("--only", "full_runs", config=gfr, env=ENV_R)
+    check("full_runs: SKIP while no gate has written its log", "SKIP full_runs (no source: gate_runs)" in o, o)
+    gate_rows(*needless[:3], *others)
+    rc, o = run("--only", "full_runs", config=gfr, env=ENV_R)
+    check("full_runs: 3 in a week is counted, not an alert", "ALERT" not in o and "3 above the scope that was due" in o, o)
+    check("full_runs: a full run without --base is counted apart, as unknown", "1 without a derived scope (unknown)" in o, o)
+    check("full_runs: the counts carry the reasons", "why number 2" in o and "last week" not in o, o)
+    gate_rows(*needless, *others)
+    rc, o = run("--only", "full_runs", config=gfr, env=ENV_R)
+    check("full_runs: the fourth opens one alert per host with the reasons",
+          bool(re.search(r"NEW \[full_runs\] needless-full .*4 above .*why number 4", o)), o)
+    with runs_log.open("a") as fh:
+        fh.write("{broken\n")
+    rc, o = run("--only", "full_runs", config=gfr, env=ENV_R, now=NOW + dt.timedelta(days=30))
+    check("full_runs: an unreadable line is a SOURCE_ERROR and resolves nothing",
+          "SOURCE_ERROR" in o and "gate_runs" in o and "CLEARED" not in o, o)
+    put(runs_log, json.dumps({"ts": iso(ago(5)), "due": "affected"}) + "\n")
+    rc, o = run("--only", "full_runs", config=gfr, env=ENV_R)
+    check("full_runs: a row without the scope that ran is unknown, not clean", "SOURCE_ERROR" in o and "CLEARED" not in o, o)
+    gate_rows(*needless[:1])
+    if os.geteuid():
+        runs_log.chmod(0)
+        rc, o = run("--only", "full_runs", config=gfr, env=ENV_R)
+        runs_log.chmod(0o644)
+        check("full_runs: an unreadable log is a SOURCE_ERROR", "SOURCE_ERROR" in o and "CLEARED" not in o, o)
+    runs_log.unlink()
+    rc, o = run("--only", "full_runs", config=gfr, env=ENV_R)
+    check("full_runs: a log that is gone resolves nothing", "SKIP full_runs" in o and "CLEARED" not in o, o)
+    gate_rows(*needless[:1])
+    rc, o = run("--only", "full_runs", config=gfr, env=ENV_R)
+    check("full_runs: back under the threshold resolves the alert", bool(re.search(r"CLEARED \S+ \[full_runs\] needless-full", o)), o)
 finally:
     subprocess.run(["git", "worktree", "prune"], cwd=HOST, capture_output=True)
     shutil.rmtree(TMP, ignore_errors=True)
