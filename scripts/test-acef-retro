@@ -134,13 +134,33 @@ try:
     rc, out = tool(RETRO, "--project", "demo", "--repo", str(HOST), "--config", str(cfg), "--print")
     check("no gate log: full test runs are unknown, not zero", "demo: full test runs: unknown (no gate run log" in out, out)
     gate_log.parent.mkdir()
-    gate_log.write_text("".join(json.dumps({"ts": iso(ago(m)), "scope": s, "due": d, "reason": r}) + "\n" for m, s, d, r in (
-        (60, "full", "affected", "combined head of a batch"), (70, "full", "docs", "wanted to be sure"),
-        (80, "full", None, ""), (90, "full", "full", ""), (95, "affected", "affected", ""))))
+    def gate_rows(*rows):
+        gate_log.write_text("".join(json.dumps({"ts": iso(t), "scope": s, "full_started": s == "full", "due": d,
+                                                "reason": r}) + "\n" for t, s, d, r in rows))
+
+    gate_rows((ago(60), "full", "affected", "combined head of a batch"), (ago(70), "full", "docs", "wanted to be sure"),
+              (ago(80), "full", None, ""), (ago(90), "full", "full", ""), (ago(95), "affected", "affected", ""))
     rc, out = tool(RETRO, "--project", "demo", "--repo", str(HOST), "--config", str(cfg), "--print")
     check("the retro counts full test runs above the due scope, with their reasons, and the unknown ones apart",
           bool(re.search(r"^- demo: full test runs: 4, 2 above the scope that was due "
                          r"\(combined head of a batch; wanted to be sure\), 1 without a derived scope \(unknown\)", out, re.M)), out)
+    # review round 1 of PR #50: the retro's own window [first day 00:00, end), not "the last n times 24 hours"
+    noon = NOW.replace(hour=12, minute=0, second=0)
+    first = (noon - dt.timedelta(days=6)).replace(hour=0)
+    gate_rows((first - dt.timedelta(hours=6), "full", "affected", "the evening before"),
+              (first - dt.timedelta(seconds=1), "full", "affected", "one second before"),
+              (first, "full", "affected", "first second"), (noon - dt.timedelta(seconds=1), "full", "affected", "last second"),
+              (noon, "full", "affected", "not over yet"))
+    rc, out = tool(RETRO, "--project", "demo", "--repo", str(HOST), "--config", str(cfg), "--print", now=noon)
+    check("the retro counts full runs in its own window, first second in, end out",
+          "demo: full test runs: 2, 2 above the scope that was due (first second; last second)" in out, out)
+    year, week, _ = (NOW - dt.timedelta(days=7)).date().isocalendar()
+    monday = dt.datetime.combine(dt.date.fromisocalendar(year, week, 1), dt.time(0, 0), dt.timezone.utc)
+    gate_rows((monday - dt.timedelta(seconds=1), "full", "affected", "sunday before"), (monday, "full", "affected", "monday"),
+              (monday + dt.timedelta(days=7), "full", "affected", "next monday"))
+    rc, out = tool(RETRO, "--project", "demo", "--repo", str(HOST), "--config", str(cfg), "--week", f"{year}-W{week:02d}", "--print")
+    check("the retro of a past week counts that week only",
+          "demo: full test runs: 1, 1 above the scope that was due (monday)" in out, out)
     gate_log.write_text("{broken\n")
     rc, out = tool(RETRO, "--project", "demo", "--repo", str(HOST), "--config", str(cfg), "--print")
     check("an unreadable gate log line does not stop the retro and is named", rc == 0 and "gate_runs" in out, out)

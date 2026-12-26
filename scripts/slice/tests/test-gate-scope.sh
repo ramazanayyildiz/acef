@@ -36,8 +36,8 @@ PY
 }
 cfg std
 cd "$T/repo" && git init -q -b main && git config user.email t@t && git config user.name t
-mkdir -p docs src/a spec/a && printf '.tmp/\n' > .gitignore
-echo x > docs/a.md; seq 1 30 > src/a/old.js; echo x > src/a/x.js; echo x > spec/a/x.js
+mkdir -p docs src/a spec/a spec/support && printf '.tmp/\n' > .gitignore
+echo x > docs/a.md; seq 1 30 > src/a/old.js; echo x > src/a/x.js; echo x > spec/a/x.js; echo x > spec/support/base.js
 git add -A && git commit -qm base
 br() { git checkout -q -b "$1" main; }
 done_br() { git add -A && git commit -qm "$1" && git checkout -q main; }
@@ -183,6 +183,124 @@ mv .git/acef "$T/kept" && echo x > .git/acef
 g code --base main $D; check "$rc" 0 "a failed log write does not change the verdict"
 has "$err" "gate-runs.jsonl" "a failed log write warns on stderr"; has "$last" "GATE PASS " "a failed log write: the verdict stays the last line"
 cfg red 'A[1]["run"]="false"'; CFG=red; g code --base main $D; check "$rc" 1 "a failed log write: FAIL stays FAIL"
+
+# ==== review round 1 of PR #50 (2026-12-26): the reviewer's reproductions
+rm -rf .git/acef
+# ---- paths reach a command as data: no sed text, no shell text, and a failed expansion is a FAIL
+cfg plain 'c["gate"]["commands"]=[{"name":"lint","run":"echo lint"},{"name":"suite","run":"false","full_only":True}]'; CFG=plain
+export GATE_LOG_DIR="$T/logs#1"
+g code --full; check "$rc:$ran" "1:lint suite " "log folder with #: every command runs"
+has "$last" "GATE FAIL " "log folder with #: a failing suite is a FAIL"; has "$last" " pass=1 fail=1 " "log folder with #: one passed, one failed"
+check "$(cat "$GATE_LOG_DIR/lint.log")" "lint" "log folder with #: the command itself ran, not an empty one"
+CFG=std; GATE_LOG_DIR="$T/a & b|c#"
+g code --base main $D; check "$rc:$(cat "$GATE_LOG_DIR/tests-affected.log")" "0:ran[spec/a]" "log folder with space, &, | and #: the selectors arrive"
+GATE_LOG_DIR="$T/x\$(touch PWNED)"
+g code --base main $D; check "$rc:$ran" "1:links lint tests-affected " "log folder the shell would read as code: that command is a FAIL, the others run"
+has "$out" "FAIL tests-affected 0s not run: " "the FAIL says that the command did not run"
+[ -e PWNED ] && check 1 0 "nothing was executed from the path" || check 0 0 "nothing was executed from the path"
+rm -f PWNED; unset GATE_LOG_DIR
+git checkout -q main; git worktree add -q "$T/t&r#e" code
+cfg tree 'c["gate"]["commands"]=[{"name":"here","run":"test \"{tree}\" = \"$(pwd -P)\""}]'
+out=$(bash "$HERE/gate.sh" --config "$T/cfg/tree.json" "$T/t&r#e" 2>&1); check "$?" 0 "{tree} with & and # is the tree"
+git worktree remove --force "$T/t&r#e"
+
+# ---- two gates at once in one tree: each reads its own scope and its own selectors
+# hold <name>: says that it is there (<name>.on) and waits, at most 20 s, until the other run is over (<name>.off)
+printf '#!/bin/sh\n: > "$1.on"; i=0; while [ ! -e "$1.off" ] && [ $i -lt 200 ]; do sleep 0.1; i=$((i+1)); done\n' > "$T/cfg/hold"; chmod +x "$T/cfg/hold"
+until_on() { # <name> <label>: waits for the run $pid to reach its hold, no longer than it lives
+    while [ ! -e "$1.on" ] && kill -0 "$pid" 2>/dev/null; do sleep 0.1; done; [ -e "$1.on" ]; check "$?" 0 "$2: the first run is under way"; }
+br both; echo y > src/a/x.js; git add -A; git commit -qm one; mkdir -p src/b; echo y > src/b/x.js; done_br two
+br pay-then-docs; mkdir -p src/pay; echo y > src/pay/x.js; git add -A; git commit -qm one; echo y > docs/a.md; done_br two
+cfg one 'A[2].update(name="first", run="'"$T/cfg/hold $T/one"'; cat \"{affected_tests_file}\"")'
+cfg two 'A[2].update(name="second", run="cat \"{affected_tests_file}\"")'
+git checkout -q both; rm -rf .tmp/gate
+bash "$HERE/gate.sh" --config "$T/cfg/one.json" --base main $D "$T/repo" > "$T/one.out" 2>&1 & pid=$!
+until_on "$T/one" "two gates"
+bash "$HERE/gate.sh" --config "$T/cfg/two.json" --base HEAD^ $D "$T/repo" > "$T/two.out" 2>&1; check "$?" 0 "two gates: the second one passes"
+: > "$T/one.off"; wait "$pid"; check "$?" 0 "two gates: the first one passes"
+check "$(tr '\n' ' ' < .tmp/gate/first.log)" "spec/a spec/b " "two gates: the first reads its own selectors"
+check "$(tr '\n' ' ' < .tmp/gate/second.log)" "spec/b " "two gates: the second reads its own selectors"
+check "$(ls .tmp/gate | grep -v '\.log$')" "" "only the command logs stay; the selector file is removed at the end"
+g unmapped --base main $D; check "$rc:$(ls .tmp/gate | grep -v '\.log$')" "2:" "a refused run leaves no selector file either"
+mkdir -p "$T/slow"; cp "$HERE/gate.sh" "$T/slow/"
+cat > "$T/slow/route.py" <<PY
+import os, subprocess, sys
+r = subprocess.run([sys.executable, "-I", "$HERE/route.py"] + sys.argv[1:], stdout=subprocess.PIPE)
+sys.stdout.buffer.write(r.stdout); sys.stdout.flush()
+if os.environ.get("HOLD"):
+    subprocess.run(["$T/cfg/hold", os.environ["HOLD"]])
+sys.exit(r.returncode)
+PY
+git checkout -q pay-then-docs
+HOLD=$T/ask bash "$T/slow/gate.sh" --config "$T/cfg/std.json" --base main $I "$T/repo" > "$T/ask.out" 2>&1 & pid=$!
+until_on "$T/ask" "two answers"
+bash "$T/slow/gate.sh" --config "$T/cfg/std.json" --base HEAD^ $I "$T/repo" > "$T/two.out" 2>&1
+has "$(cat "$T/two.out")" "SCOPE docs stage=integration" "two answers: the second run is about documents only"
+: > "$T/ask.off"; wait "$pid"
+has "$(cat "$T/ask.out")" "SCOPE full stage=integration derived=full" "two answers: the first run keeps its own scope"
+has "$(cat "$T/ask.out")" "PASS suite " "two answers: the first run runs the full suite"
+
+# ---- a deleted file keeps its map entry, also next to other changes
+br gone-helper; git rm -q spec/support/base.js; echo y > src/a/x.js; done_br gone-helper
+cfg helper 'c["routing"]["test_map"].append({"paths":"^spec/support/","tests":["spec"]})'; CFG=helper
+g gone-helper --base main $I; check "$rc:$(tr '\n' ' ' < .tmp/gate/tests-affected.log)" "0:ran[spec] ran[spec/a] " "deleted helper next to code: its map entry counts"
+CFG=std; g gone-helper --base main $I; has "$scope" "SCOPE full" "deleted helper without a map entry or a fallback: full"
+
+# ---- documents that hide risk
+br pay-txt; mkdir -p src/pay; echo y > src/pay/config.txt; done_br pay-txt
+br pay-md; mkdir -p src/pay; echo y > src/pay/README.md; done_br pay-md
+br submodule; mkdir -p docs/mod; git update-index --add --cacheinfo "160000,$(git rev-parse main),docs/mod"; done_br submodule
+g pay-txt --base main $I; has "$scope" "SCOPE full stage=integration derived=full" "a .txt on a risk path is no document"; has "$scope" "risk fact: money" "a .txt on a risk path: the reason"
+g pay-md --base main $I; has "$scope" "SCOPE docs " "an .md file about payments stays a document"
+g submodule --base main $I; has "$scope" "SCOPE full " "a submodule under docs/ is no document"
+
+# ---- a change that touches what decides the scope: full, and the gate says so
+br host; mkdir -p scripts; cp "$HERE/gate.sh" "$HERE/route.py" scripts/; cp "$T/cfg/std.json" slice-method.json; cp "$T/cfg/profile.json" .; done_br host
+on_host() { git checkout -q -b "$1" host; mkdir -p src/pay; }
+edit() { python3 -c 'import sys; p,a,b=sys.argv[1:]; s=open(p,encoding="utf-8").read(); assert a in s, a; open(p,"w",encoding="utf-8").write(s.replace(a,b,1))' "$@"; }
+on_host own-config; echo y > src/pay/z; edit slice-method.json '(^|/)pay/' '^other/'; edit slice-method.json '"test_map"' '"test_map_fallback": ["fallback"], "test_map"'; done_br own-config
+on_host own-profile; echo y > src/a/x.js; edit profile.json '"placeholders"' '"routing": {"test_map_fallback": ["spec"]}, "placeholders"'; done_br own-profile
+on_host own-route; echo y > src/pay/z; edit scripts/route.py '"TAM": "full"' '"TAM": "docs"'; done_br own-route
+on_host own-gate; echo y > src/a/x.js; echo '# x' >> scripts/gate.sh; done_br own-gate
+on_host own-nothing; echo y > src/a/x.js; done_br own-nothing
+CFG=../repo/slice-method; GATE=$T/repo/scripts/gate.sh
+for c in config:slice-method.json profile:profile.json route:scripts/route.py gate:scripts/gate.sh; do
+    g "own-${c%%:*}" --base host $I; check "$rc:$ran" "0:links lint smoke suite " "the diff changes ${c#*:}: the full suite"
+    has "$scope" "derived=full" "the diff changes ${c#*:}: derived full"; has "$scope" "changes '${c#*:}', which decides the test scope" "the diff changes ${c#*:}: the reason names it"
+done
+g own-profile --base host $D; check "$rc:$ran" "0:links lint tests-affected " "a changed profile at dev: at most the affected tests are owed"
+has "$scope" "SCOPE affected stage=dev derived=full" "a changed profile at dev: the derived scope stays full"
+g own-nothing --base host $I; has "$scope" "SCOPE affected " "the diff touches none of them: affected"
+git checkout -q host; git worktree add -q "$T/hw" own-gate
+out=$(bash "$T/repo/scripts/gate.sh" --base host $I "$T/hw" 2>&1); has "$out" "changes 'scripts/gate.sh', which decides" "a gate started from another checkout of the host sees it too"
+git worktree remove --force "$T/hw"; git checkout -q main
+CFG=std; GATE=$HERE/gate.sh
+
+# ---- an option given twice is a usage error, not "the last one wins"
+br pay-first; mkdir -p src/pay; echo y > src/pay/x.js; git add -A; git commit -qm one; git tag pay-tag; echo y > docs/a.md; done_br two
+twice() { g pay-first --base main $I "$@"; refused "twice: $1"; has "$err" "$1 is given twice" "twice: $1: says so"; }
+twice --base pay-tag; twice --stage dev; twice --scope full --scope affected; twice --reason "one two" --reason "three four"
+twice --full --full; twice --allow-dirty --allow-dirty; twice --config "$T/cfg/std.json"; twice --profile "$T/cfg/profile.json" --profile "$T/cfg/profile.json"
+
+# ---- what the gate says about more than what is due
+g unmapped --base main $D; refused "dev, unknown affected tests"
+has "$err" "add a routing.test_map entry for" "the refusal names the map entry"; has "${err%%--scope full*}" "routing.test_map_fallback" "the refusal names map and fallback before the full run"
+has "$err" "is counted" "the refusal says that a full run by choice is counted"
+g risk --base main $D --full --reason "check batch"; check "$rc:$ran" "0:links lint smoke suite " "dev, a full run with a written reason: runs (owner decision: more needs a reason)"
+check "$(logged due):$(logged scope):$(logged reason)" '"affected":"full":"check batch"' "dev, a full run with a reason: logged as more than what was due"
+g code --base main $I --full --reason "a b c"; refused "single letters are no words"; has "$err" "two words of two or more letters" "the refusal says what is checked"
+g code --base main $I --full --reason "TODO TODO"; check "$rc" 0 "only the form of a reason is checked: TODO TODO passes, and the texts say so"
+
+# ---- a full run counts when a command of the full scope started
+cfg port 'A[3]["run"]="echo {port}"; A.pop()'; CFG=port
+g code --base main $I --full --reason "check batch"; check "$rc:$ran" "3:links lint " "the suite needs GATE_PORT: skipped, INCOMPLETE"
+check "$(logged scope):$(logged full_started)" '"full":false' "a skipped suite did not start"
+export GATE_PORT=41001; g code --base main $I --full --reason "check batch"; unset GATE_PORT
+check "$rc:$(logged full_started)" "0:true" "the suite ran: started"
+cfg redsuite 'A[3]["run"]="false"; A.pop()'; CFG=redsuite; g code --base main $I --full --reason "check batch"
+check "$rc:$(logged full_started)" "1:true" "a suite that fails did start"
+CFG=whole; g code --full; check "$(logged full_started)" "true" "no command for the full scope alone: any command that started counts"
+CFG=std; g code --base main $D; check "$(logged full_started)" "false" "an affected run started no full suite"
 
 # ---- every shipped example config, as it is (only the commands behind the {{placeholders}} are echoes): a host that copies it
 # must not be stopped by its own config

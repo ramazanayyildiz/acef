@@ -1124,8 +1124,15 @@ try:
     def gate_rows(*rows):
         """(minutes ago, scope that ran, scope that was due or None without --base, reason)"""
         put(runs_log, "".join(json.dumps({"ts": iso(ago(m)), "sha": "a" * 40, "stage": due and "integration",
-                                          "derived": due, "due": due, "scope": scope, "reason": reason,
-                                          "verdict": "PASS", "seconds": 60}) + "\n" for m, scope, due, reason in rows))
+                                          "derived": due, "due": due, "scope": scope, "full_started": scope == "full",
+                                          "reason": reason, "verdict": "PASS", "seconds": 60}) + "\n"
+                              for m, scope, due, reason in rows))
+
+    def gate_row(**change):
+        """One needless full run, with some fields changed (None: null, "-": the field is missing)."""
+        row = {"ts": iso(ago(5)), "sha": "a" * 40, "stage": "dev", "derived": "affected", "due": "affected",
+               "scope": "full", "full_started": True, "reason": "check batch", "verdict": "PASS", "seconds": 1, **change}
+        return json.dumps({k: v for k, v in row.items() if v != "-"}) + "\n"
 
     needless = [(60 * n, "full", "affected", f"why number {n}") for n in range(1, 5)]
     others = [(30, "full", None, ""), (40, "full", "full", ""), (50, "affected", "affected", ""), (55, "light", None, ""),
@@ -1146,9 +1153,20 @@ try:
     rc, o = run("--only", "full_runs", config=gfr, env=ENV_R, now=NOW + dt.timedelta(days=30))
     check("full_runs: an unreadable line is a SOURCE_ERROR and resolves nothing",
           "SOURCE_ERROR" in o and "gate_runs" in o and "CLEARED" not in o, o)
+    # review round 1 of PR #50: an unknown word or a missing field is a source error; it is not counted and clears nothing
+    for label, change in (("an unknown scope", {"scope": "typo"}), ("an unknown due scope", {"due": "typo"}),
+                          ("no due field", {"due": "-"}), ("a due scope that is no word", {"due": 1}),
+                          ("full_started as a string", {"full_started": "false"}), ("no full_started", {"full_started": "-"})):
+        put(runs_log, gate_row(**change))
+        rc, o = run("--only", "full_runs", config=gfr, env=ENV_R)
+        check(f"full_runs: {label} is a SOURCE_ERROR and clears no alert",
+              "SOURCE_ERROR" in o and "gate_runs" in o and "CLEARED" not in o, o)
     put(runs_log, json.dumps({"ts": iso(ago(5)), "due": "affected"}) + "\n")
     rc, o = run("--only", "full_runs", config=gfr, env=ENV_R)
     check("full_runs: a row without the scope that ran is unknown, not clean", "SOURCE_ERROR" in o and "CLEARED" not in o, o)
+    put(runs_log, "".join(gate_row(scope="full", full_started=False, verdict="INCOMPLETE") for _ in range(5)))
+    rc, o = run("--only", "full_runs", "--dry-run", config=gfr, env=ENV_R)
+    check("full_runs: a full run whose suite never started is not counted", "full test runs in 7 days: 0" in o, o)
     gate_rows(*needless[:1])
     if os.geteuid():
         runs_log.chmod(0)
