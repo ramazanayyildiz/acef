@@ -26,7 +26,7 @@ Sonraki adım doğrulanmamış bir kod ya da sağlayıcı iddiasına dayanıyors
 
 3. **Düzeltmeyi sabitleyen test:** "Kapsam"daki her düzeltme satırını geri al (mutasyon) → hangi test kırmızı; geri al, `git status --short` boş. HAFİF'te davranış değişikliği başına bir mutasyon; yeni/değişen davranış yoksa "uygulanmaz: <neden>" gerekçesini doğrula. Düzeltme UI'a (rota, görünüm, bileşen) dokunmuyorsa tarayıcı da gerekçeli uygulanmaz; uygulanabilir kontroller ve TAM şartları korunur.
 4. **Kesişimler:** "Düzeltmelerin kesiştiği yerler"deki her çift için iki düzeltmeyi birlikte sınayan test (adı ya da yeni test) → kanıt; yoksa bulgu.
-5. **Gerileme:** "Kapsam"daki etkilenen testler, yarış testleri ve (listelendiyse) sözleşme seti + dokunulan dosyalarda `{{static_analysis}}` / `{{standards_check}}`. Tam takım inceleme turunda koşmaz; kapı (`gate.sh`) test komutu tam takımı koşuyorsa o da koşmaz (`--stage dev` en çok etkilenen testleri ister).
+5. **Gerileme:** "Kapsam"daki etkilenen testler, yarış testleri ve (listelendiyse) sözleşme seti + dokunulan dosyalarda `{{static_analysis}}` / `{{standards_check}}`. Tam takım inceleme turunda koşmaz; kapı (`gate.sh`) test komutu tam takımı koşuyorsa o da koşmaz (`--stage dev` en çok etkilenen testleri ister; isteyerek koşulan tam takım yazılı gerekçe ister ve sayılır).
 6. **Geliştiricinin yeni iddiaları:** yalnız doğrula, düzeltme isteme; yeni iş backlog'a.
 
 ## Bulgular

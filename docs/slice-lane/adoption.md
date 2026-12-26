@@ -93,7 +93,8 @@ Leave `--base` and `--stage` out until the steps are done.
    `full`, because the risk cannot be judged.
 3. **Test map** (`routing.test_map`, `routing.test_map_fallback`). Selectors are what the test command accepts, usually
    file or folder paths. Map shared test helpers and fixtures too: an unmapped changed test file selects only itself.
-   The fallback is a wider set, for example the folder with the unit tests, not the whole suite.
+   A deleted file needs an entry like any other; without one it adds the fallback. The fallback is a wider set, for
+   example the folder with the unit tests, not the whole suite. Without a fallback a deleted test file means `full`.
 4. **Commands.** Give each entry in `gate.commands` its `scopes`. Without the key it runs in `affected` and `full`.
 
    ```json
@@ -106,7 +107,8 @@ Leave `--base` and `--stage` out until the steps are done.
    At least one command needs `docs`, else a diff with only documents fails the gate. `{affected_tests_file}` is the path
    of a file with one selector per line. The names come from the diff: read the file line by line, as above, and never
    put its content on a command line with `$(cat …)`. The loop starts the test command once per selector; a runner that
-   reads a list file is faster.
+   reads a list file is faster. Write `"{tree}"` and `"{affected_tests_file}"` in double quotes: a path is put in as it
+   is, and one with `$`, a backtick, `"` or `\` makes the command a FAIL.
 5. **Callers.** `--stage dev` for the developer, the reviewer, the clean-tree re-run and after the merge
    (`--base <merge>^1`); `--stage integration` on the final head before the merge. Commit first: a derived scope on a
    dirty tree is refused, also with `--allow-dirty`.
@@ -114,11 +116,23 @@ Leave `--base` and `--stage` out until the steps are done.
    A nightly full run through this gate passes the commit of the last nightly as base, `--stage integration --scope full` and a
    reason. It is counted like every other; raise `detectors.thresholds.full_runs.max_above` (3 in 7 days) by that number.
 
-What a document is comes from `routing.docs_paths` (default `docs/`, `.md`, `.txt`, `.rst`); dependency and build lists
-named `.txt` count as code. Files left out of the size count (`exclude_paths`, for example lock files) count here.
+What a document is comes from `routing.docs_paths` (default `docs/`, `.md`, `.txt`). These count as code all the same:
+dependency and build lists named `.txt`, submodule entries, and a file on a risk path that only its name or ending makes a
+document, outside a documents folder (`src/pay/rates.txt`). An `.md` file stays a document. A host whose text files on a
+risk path really are documents adds a pattern that names their folder, for example `^src/pay/notes/`. Files left out of the
+size count (`exclude_paths`, for example lock files) count here.
 
-Not checked: whether the base is the right one (it is printed and logged), and whether a reason is a good one. A scope
-that is `full` only because the config cannot tell (no risk paths, no fallback) is due, so it is not counted as needless.
+A diff that changes the slice config, the stack profile, `route.py` or `gate.sh` is `full` at integration. So the change
+that sets this up runs the full suite once.
+
+Two gates at the same time in one tree keep their scope and selectors apart, but they write the same
+`.tmp/gate/<name>.log`. The check for "zero tests ran" reads that log, so give each its own `GATE_LOG_DIR`, inside a
+folder that `.gitignore` covers or outside the tree.
+
+Not checked: whether the base, `--config` and `--profile` are the right ones (the base is printed and logged), and what a
+reason says: `TODO TODO` passes. A `full` scope runs the commands that the config of the tree gives it; a diff that takes
+the suite out of `gate.commands` is for the reviewer to see. A scope that is `full` only because the config cannot tell
+(no risk paths, no fallback) is due, so it is not counted as needless.
 
 ## Laravel profile
 

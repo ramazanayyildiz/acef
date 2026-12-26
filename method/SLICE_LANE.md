@@ -77,8 +77,8 @@ decision, not a judgement call:
 3. **The route sets the ceremony.** Reviewer count, test scope (docs-only checks / affected tests and neighbours /
    full suite at checkpoints), required evidence files and documents are derived from the route through
    `method/control-dosing.json`, not chosen per task. A lighter route must reach the test runner too: a docs-only
-   closing never runs the application suite. The gate does not take the test scope from its caller: it derives it from
-   the diff ("The gate takes its test scope from the diff" below). **Evidence ceiling (R-7, 2026-11-08):** `sliceEvidence` there lists the
+   closing needs no application test. The gate does not take the test scope from its caller: it derives it from
+   the diff, refuses less, and wants a written reason for more ("The gate takes its test scope from the diff" below). **Evidence ceiling (R-7, 2026-11-08):** `sliceEvidence` there lists the
    files each route needs and no others; a later review round writes only its `review-r<n>.md` and puts its re-runs and
    mutations in a `## Delta r<n>` section of it. `metrics.py` reports docs+evidence : code lines per merge (tests
    excluded); the `evidence_ratio` detector alerts above 3:1.
@@ -95,12 +95,15 @@ method, not a per-host habit:
 
 | Stage | Runs | Full suite |
 |---|---|---|
-| Developer, while iterating | affected tests (the slice's classes and pins) + the slice's browser scripts | never |
-| Developer, before review | affected + the touched module's tests + the slice's race tests when a lock path is touched + the **contract set** on the final head | never |
-| Reviewer | own focused tests, mutations, the slice's race tests | never |
+| Developer, while iterating | affected tests (the slice's classes and pins) + the slice's browser scripts | not due |
+| Developer, before review | affected + the touched module's tests + the slice's race tests when a lock path is touched + the **contract set** on the final head | not due |
+| Reviewer | own focused tests, mutations, the slice's race tests | not due |
 | Integration, TAM | one full suite on the final head **merged with current main**, before the merge lands | once per merge, or once per **merge batch** (see below) |
 | Integration, HAFİF | affected tests; one full suite per batch | once per batch |
 | Nightly on main | full suite + full race + all browser scripts; compared with the previous night | once a day |
+
+"Not due" means: this stage does not need a full suite. Whoever wants one anyway writes the reason, and the run is
+counted (owner decision 2026-12-26).
 
 - **Contract set** (`slice-method.json` → `contract_tests`): a short host-defined list of cross-cutting tests
   (authorization matrix, event/listener registration, audit contract, architecture). A slice touching those areas
@@ -110,19 +113,23 @@ method, not a per-host habit:
 - **The gate takes its test scope from the diff** (owner decision 2026-12-26; table: `sliceTestScope` in
   `method/control-dosing.json`). `gate.sh --base <merge target> --stage dev|integration <tree>` asks the `route.py`
   next to it: only documents changed → `docs` (no application test), no risk fact → `affected`, a risk fact → `full`.
-  - `--stage dev` runs at most `affected`: developer, reviewer, clean-tree re-run, and post-merge with
-    `--base <merge>^1`. `--stage integration` runs the derived scope: the run on the final head before the merge.
-  - A changed file without a `routing.test_map` entry adds `routing.test_map_fallback`. Without a fallback the scope is
-    `full`, and a `dev` gate that has to select tests stops (exit 2) and names the file.
-  - Less than what is due is refused. More (`--scope full`, or `--full`) needs `--reason "<text>"`: the one full suite
-    of a HAFİF batch and a nightly run through this gate give theirs. The gate checks that there is a reason, not that
-    it is a good one.
+  - `--stage dev` owes at most `affected`: developer, reviewer, clean-tree re-run, and post-merge with
+    `--base <merge>^1`. `--stage integration` owes the derived scope: the run on the final head before the merge.
+  - A changed or deleted file without a `routing.test_map` entry adds `routing.test_map_fallback`. Without a fallback the
+    scope is `full`, and a `dev` gate that has to select tests stops (exit 2) and names the file to map.
+  - A submodule entry is no document. Neither is a file on a risk path that only its name or ending makes a document,
+    outside a documents folder (`src/pay/rates.txt`); an `.md` file stays one.
+  - A diff that changes what decides the scope is `full`: the slice config, the stack profile, `route.py`, `gate.sh`.
+  - Less than what is due is refused. More (`--scope full`, or `--full`) needs `--reason "<text>"`, at every stage: the
+    one full suite of a HAFİF batch and a nightly run through this gate give theirs. The gate checks the form of the
+    reason only: two words of two or more letters, not counting text in `<…>`. `TODO TODO` passes; the retro shows it.
   - Each run is logged in `<git common dir>/acef/gate-runs.jsonl`. The `full_runs` detector and the weekly retro count
-    the full runs above what was due, with their reasons. Runs on another machine are not in this file.
+    the full runs above what was due, with their reasons. A run counts when a command that runs only in `full` started.
+    Runs on another machine are not in this file.
   - The rule covers a host only after it sets it up (`docs/slice-lane/adoption.md`, "Test scope from the diff"). Without
     `--base` the gate runs as before and prints that no scope was derived; `gate.require_scope: true` refuses that.
   - Incident: the rule was text only, and in both hosts that use this gate the light gate ran the whole suite. Cost:
-    a few git calls and one Python start per gate, and a test map per host. Review date: 2027-01-23, with the counts of
+    about half a second per gate (measured 2026-12-26), and a test map per host. Review date: 2027-01-23, with the counts of
     the retro.
 - **Merge batch (TAM).** Several TAM PRs that have each passed review may land together:
   - one full suite runs on the **combined head**: current main plus every PR in the batch, merged in the intended order;
@@ -136,7 +143,7 @@ method, not a per-host habit:
   of the report's runs. A baseline the design requires (for example parity runs) is carried into the dev brief as a
   named exception, so a "no full run" brief does not drop it (2026-11-22). The slice records
   `Baseline: <report link> | new run: <reason>`.
-- **Reviewers do not run the full suite**, in any review round. A review round re-runs focused tests, mutations, the slice's race tests and the contract set; the integration run is the only full run.
+- **Reviewers do not run the full suite**, in any review round. A review round re-runs focused tests, mutations, the slice's race tests and the contract set; the integration run is the only full run that is due. One by choice needs a written reason and is counted.
 - **Why TAM keeps a pre-merge full run:** a conflict between two merges is caught before money or data code reaches
   main, not the next morning. For HAFİF work, the nightly run catches it.
 - **Run the suite on the production OS at least nightly.** One host's first Linux run exposed three macOS-only test

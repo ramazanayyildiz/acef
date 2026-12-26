@@ -48,12 +48,17 @@
     ]
   },
   "limitations": [
-    "The updated templates pass --base. In a host that is not set up, that call exits 2 without route.py and fails a docs-only diff; a call without --base does the same as before.",
+    "The updated templates pass --base. In a host that is not set up, that call exits 2 without route.py and fails a docs-only diff; a call without --base runs the same commands as before.",
     "No host is covered yet. A host is covered once it has both scripts, risk paths, a test map, scopes on its commands and callers that pass --base; gate.require_scope makes a call without --base an error.",
     "A command without scopes runs in affected and full. A host whose suite command has no scopes still runs the whole suite in an affected gate.",
     "A scope that is full only because the config cannot tell (no risk paths, an unmapped file without a fallback) counts as due, not as needless: 38 of CursorPanel's last 40 merges today. Only the total number of full runs shows them.",
-    "The base is the caller's word. A wrong base gives a wrong scope; it is printed and logged, not judged.",
-    "A reason is checked for its form only (two words, no placeholder), not for its content.",
+    "The base, --config and --profile are the caller's word. A wrong one gives a wrong scope; the base is printed and logged, not judged.",
+    "A reason is checked for its form only: two words of two or more letters, not counting text in <angle brackets>, without control characters. What it says is not checked: 'TODO TODO' and 'no reason' pass, and the retro shows them.",
+    "A full run at stage dev is possible with a written reason (owner decision); it is counted as more than what was due, not prevented.",
+    "The full scope runs what gate.commands in the tree gives it. A diff that takes the suite out of gate.commands derives 'full' but has no suite left to run; that is for the reviewer to see.",
+    "A changed gate.sh judges itself: the rule 'a diff that changes gate.sh is full' holds as long as the changed gate still has it. A gate started from a checkout of the merge target does not have this gap.",
+    "Two gates at once in one tree write the same <name>.log in the default log folder, and the check for zero tests reads it. A gate that runs beside another one needs its own GATE_LOG_DIR.",
+    "A deleted or moved test file without a map entry widens the scope like any unmapped file.",
     "The run log is one file per clone on one machine. Gate runs on another machine, runs that never reached a verdict (exit 2, killed) and full suites started without the gate are not in it.",
     "The full_runs detector counts a nightly or batch full run like any other when it was more than the diff asked for; a host raises the threshold for them.",
     "The affected tests are as good as the host's test map: a wrong entry selects the wrong tests and nothing notices before the next full run.",
@@ -64,7 +69,12 @@
     {
       "layer": "tests",
       "ref": "scripts/slice/tests/test-gate-scope.sh",
-      "note": "2026-12-26: committed red first, now 206 checks pass. 51 removals or changes of a rule (gate 28, route and schema 15, counting 8) each turn a case red; six survived the first round because their cases tested another guard, and were fixed."
+      "note": "2026-12-26: committed red first, now 305 checks pass. 51 removals or changes of a rule (gate 28, route and schema 15, counting 8) each turn a case red; six survived the first round because their cases tested another guard, and were fixed."
+    },
+    {
+      "layer": "tests",
+      "ref": "note:review-round-1",
+      "note": "2026-12-26, independent review of PR #50 (Codex): REVISE, 5 P1 and 5 P2. The reproductions were committed as failing cases first, then fixed. 38 removals or changes of the new rules (gate 17, route 15, counting 6) each turn the case for that rule red; two were not caught at first because the fixture host had no fallback, and the fixture was fixed. One more wrong pass was found and fixed on the way: two gates at once also shared the scope answer. A submodule that .gitmodules hides from git diff is seen too."
     },
     {
       "layer": "cli",

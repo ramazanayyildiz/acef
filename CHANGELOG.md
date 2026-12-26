@@ -14,29 +14,40 @@ counted and stand in the weekly retro.
   dev|integration` gives the gate the same answer without a declared route.
   - Only documents → `docs`, no risk fact → `affected`, a risk fact → `full`. The scope is `full` too when an unmapped file
     meets no `routing.test_map_fallback`, and when the host has no `routing.risk_paths`.
-  - The scope reads both sides of a moved file, counts files that `exclude_paths` leaves out of the size (lock files), does
-    not take a deleted test as a selector, and lets a `test_map` entry win for a changed test file (shared helpers).
+  - A diff that changes what decides the scope is `full` too: the slice config, the stack profile, `route.py`, `gate.sh`.
+  - The scope reads both sides of a moved file, counts files that `exclude_paths` leaves out of the size (lock files), and
+    lets a `test_map` entry win for a changed test file (shared helpers). A deleted file keeps its map entry and the
+    fallback, but is never a selector itself.
+  - A submodule entry is no document, and neither is a file on a risk path that only its name or ending makes a document
+    outside a documents folder (`src/pay/rates.txt`). An `.md` file stays one. The route of `check` does not change.
   - Changed files with a non-ASCII name now match the path rules in `check` too; git quotes such names, and a risk path
     with one was missed before.
 - **`scripts/slice/gate.sh`**: `--base <ref> --stage dev|integration`, `--scope docs|affected|full`, `--reason "<text>"`.
-  - `dev` runs at most `affected`; `integration` runs the derived scope. Lighter is refused before any command runs. Heavier,
-    also `--full`, needs a reason of at least two words.
+  - `dev` owes at most `affected`; `integration` owes the derived scope. Lighter is refused before any command runs. Heavier,
+    also `--full` at `dev`, needs a written reason and is counted. Only the form of the reason is checked: two words of two
+    or more letters, not counting text in `<…>`; `TODO TODO` passes.
   - It stops with exit 2, never with a lighter scope, when `route.py` is missing or fails, the base is unknown, nothing
     changed, the tree has uncommitted changes, or the affected tests are unknown and a command needs them.
   - `gate.commands[].scopes` says where a command runs; without it, in `affected` and `full` as before. `{affected_tests_file}`
-    is the path of a file with one selector per line, so a file name is never read as shell text.
+    is the path of a file with one selector per line, so a file name is never read as shell text. Each run has its own.
+  - Paths reach a command as plain text (they went through `sed` before, which also broke `{tree}` with `&` in the path). A
+    path that the shell would read as code makes that command a FAIL. **Changed for every host:** an option given twice is
+    now a usage error; before, the last one won.
   - A `SCOPE …` line stands before the last line. The last line keeps its format.
   - Without `--base` the gate runs as before and prints that no scope was derived. `gate.require_scope: true` refuses that.
   - Each run adds one line to `<git common dir>/acef/gate-runs.jsonl`. A failed write warns and changes nothing.
 - **Counting:** the new detector `full_runs` opens one alert per host above 3 full runs in 7 days that were more than what
-  was due, with the reasons. `acef-retro` prints the count for each project, also below that number. Full runs without
-  `--base` are counted apart as unknown. Runs on another machine are not in the log.
+  was due, with the reasons. `acef-retro` prints the count for each project and its own week, also below that number. A run
+  counts when a command that runs only in `full` started. Full runs without `--base` are counted apart as unknown. A row
+  with an unknown scope is a source error and resolves no alert. Runs on another machine are not in the log.
 - **One table:** `sliceTestScope` in `method/control-dosing.json`, with the cost, the incident and the review date (23
   January 2027). `scripts/test-acef-slice-route` fails when the copy in `route.py` differs.
 - **Rules:** `method/SLICE_LANE.md` point 3, "Test budget", steps 3 and 7; the gate calls in the slice, dev report and
-  review templates. The numbers of the Test budget table and the review classes did not change.
-- **Hosts:** a gate called without `--base` does the same as before. The updated templates do pass `--base`; in a host that
-  is not set up, such a call stops when `route.py` is missing and fails a diff with only documents. What a host must add:
+  review templates. In the Test budget table "never" is now "not due", because a written reason allows a full run at
+  every stage. Its numbers and the review classes did not change.
+- **Hosts:** a gate called without `--base` runs the same commands as before; only an option given twice and a path the
+  shell would read as code are refused now. The updated templates do pass `--base`; in a host that is not set up, such a
+  call stops when `route.py` is missing and fails a diff with only documents. What a host must add:
   `docs/slice-lane/adoption.md`, "Test scope from the diff". A host with hand copies re-copies `gate.sh` and `route.py`
   together. Both example configs show the setup, with `require_scope` on.
 - **Tests:** `scripts/slice/tests/test-gate-scope.sh` (new, red first), cases in `scripts/test-acef-slice-route`,

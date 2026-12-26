@@ -125,7 +125,7 @@ need method/SLICE_LANE.md '3c. **Stage tour by Codex**' 'scripts/slice/tour.py s
 need templates/slice/user-goal-tour.md 'Her test ajanına ayrı, tek kullanımlık veritabanı' 'scripts/slice/tour.py stage <report.md>' 'Tour date: <YYYY-MM-DD' 'EXTERNAL — <kalan adım, kim yapacak> · backlog <id>' '| ID | Verdict |'
 need schemas/slice-method.schema.json '"user_profiles"' '"stage_tour_cases"' '"require_scope"' '"scopes"'
 # Test scope from the diff (owner decision 2026-12-26, method/SLICE_LANE.md "Test budget")
-need method/SLICE_LANE.md '**The gate takes its test scope from the diff**' '--base <merge>^1' 'Review date: 2027-01-23'
+need method/SLICE_LANE.md '**The gate takes its test scope from the diff**' '--base <merge>^1' '"Not due" means' 'Review date: 2027-01-23'
 need method/PRODUCT_LANGUAGE.md 'need to know or do something now' 'raw agent notes' 'not real user testing'
 need method/TEST_PIPELINE.md 'Every status assertion on a user-visible runtime path should be paired with a content or negative assertion' 'UI-visible claims cannot close on non-UI evidence alone' 'Adding text to a screen so that a test can find it is a defect'
 
