@@ -51,10 +51,14 @@ Test scope (owner decision 2026-12-26; TEST_SCOPE and STAGE_MAX below, pinned to
 "sliceTestScope"): "check" and "scope" print test_scope: docs (every changed path is a document) | affected | full (a risk
 fact), with test_scope_reason, affected_tests and unmapped; "scope" adds stage_scope, the same after the stage's ceiling.
 It runs more, never less, when the diff does not tell: full when an unmapped file meets no routing.test_map_fallback,
-when no routing.risk_paths exist, and when nothing changed. Unlike the route it reads both sides of a move, counts
-"exclude_paths" files, and lets a test_map entry win for a changed test file (a shared helper is no test of its own).
+when no routing.risk_paths exist, and when nothing changed. It is also full when the diff changes a file that decides the
+scope: the slice config, its stack profile, this script or the gate.sh next to it. Unlike the route it reads both sides
+of a move, counts "exclude_paths" files, and lets a test_map entry win for a changed test file (a shared helper is no
+test of its own). A deleted file keeps its map entry and the fallback; it is only never a selector itself.
 affected_known is false when affected_tests cannot stand for the diff (nothing mapped, or an unmapped file without a
-fallback). A document is what routing.docs_paths says, except dependency and build lists named .txt.
+fallback). A document is what routing.docs_paths says, except: dependency and build lists named .txt; a submodule entry;
+and a file on a risk path that only its name or ending makes a document, outside a documents folder (src/pay/rates.txt).
+An .md file stays a document, wherever it is.
 """
 import json
 import os
@@ -103,14 +107,18 @@ def load_json(path):
         die(f"invalid JSON in {path}: {exc}")
 
 
+def profile_file(method, config_path, profile_path):
+    """The stack profile's path, or None. A relative one resolves against the config's directory."""
+    name = profile_path or method.get("stack_profile")
+    return os.path.join(os.path.dirname(config_path) if config_path else ".", name) if name else None
+
+
 def routing_config(config_path, profile_path):
     cfg = json.loads(json.dumps(DEFAULT_ROUTING))
     method = load_json(config_path) if config_path else {}
-    profile_file = profile_path or method.get("stack_profile")
-    if profile_file:
-        base = os.path.dirname(config_path) if config_path else "."
-        profile = load_json(profile_file if os.path.isabs(profile_file) else os.path.join(base, profile_file))
-        merge(cfg, profile.get("routing", {}))
+    profile = profile_file(method, config_path, profile_path)
+    if profile:
+        merge(cfg, load_json(profile).get("routing", {}))
     merge(cfg, method.get("routing", {}))
     for key in ("docs_paths", "test_paths", "exclude_paths", "ui_paths"):
         for pattern in cfg[key]:
@@ -177,11 +185,12 @@ def expand_groups(m, selector):
     return re.sub(r"\\(\d+)|\\g<(\w+)>", group, selector)
 
 
-def affected_tests(cfg, files, map_tests=False):
+def affected_tests(cfg, files, map_tests=False, gone=()):
     """Changed files -> (tests, mapping, unmapped). A test file is its own test (with map_tests: unless a
     routing.test_map entry matches it); docs and excluded paths need none; a code file matched by no routing.test_map
-    entry is unmapped and adds routing.test_map_fallback (run more, never less). mapping: file -> tests it added.
-    Order: first appearance."""
+    entry is unmapped and adds routing.test_map_fallback (run more, never less). `gone`: the deleted ones among them; a
+    deleted file is mapped like any other, but it is no selector, since no runner can run it. mapping: file -> tests it
+    added. Order: first appearance."""
     is_doc, is_test, is_excluded = path_kinds(cfg)
     entries = [(re.compile(e["paths"]), e["tests"]) for e in cfg["test_map"]]
     tests, mapping, unmapped = [], {}, []
@@ -197,14 +206,14 @@ def affected_tests(cfg, files, map_tests=False):
     for f in files:
         if is_doc(f) or is_excluded(f):
             continue
-        if is_test(f) and not (map_tests and any(pat.search(f) for pat, _sel in entries)):
+        if is_test(f) and f not in gone and not (map_tests and any(pat.search(f) for pat, _sel in entries)):
             add(f, [f])
             continue
         hit = False
         for pat, sel in entries:
             m = pat.search(f)
-            # a selector that expands to nothing (an optional group that did not match) is no mapping
-            tests_for = [t for t in (expand_groups(m, s) for s in sel) if t.strip()] if m else []
+            # a selector that expands to nothing (an optional group that did not match), or to a deleted file, is no mapping
+            tests_for = [t for t in (expand_groups(m, s) for s in sel) if t.strip() and t not in gone] if m else []
             if tests_for:
                 hit = True
                 add(f, tests_for)
@@ -395,10 +404,10 @@ def cmd_card(args):
     return 0 if logged else 2
 
 
-def changed_files(repo, base, head, *options):
-    """Changed paths as they are on disk (-z: git quotes a non-ASCII name otherwise, and no path rule matches it)."""
+def git_diff(repo, base, head, *options):
+    """The NUL-separated fields of git diff (-z: git quotes a non-ASCII name otherwise, and no path rule matches it)."""
     try:
-        out = subprocess.run(["git", "-C", repo, "diff", "--name-only", "-z", *options, f"{base}...{head}", "--"],
+        out = subprocess.run(["git", "-C", repo, "diff", "-z", *options, f"{base}...{head}", "--"],
                              check=True, capture_output=True).stdout
     except subprocess.CalledProcessError as exc:
         die(f"git diff failed: {exc.stderr.decode(errors='replace').strip()}")
@@ -411,16 +420,42 @@ def risk_evidence(cfg, files):
     return {fact: hit[:5] for fact, hit in hits.items() if hit}
 
 
-def test_scope(cfg, repo, base, head):
-    """The tests the diff needs (module docstring, "Test scope")."""
-    files = changed_files(repo, base, head, "--no-renames")
-    gone = set(changed_files(repo, base, head, "--no-renames", "--diff-filter=D"))
+def scope_files(repo, config_path, profile_path):
+    """The files that decide the test scope, as a diff of `repo` names them: the slice config (the one that was read, and
+    slice-method.json in the root), its stack profile, this script and the gate next to it. A file outside `repo` counts
+    by its place in its own checkout, so tools started from another worktree of the host are recognised too."""
+    def top(folder):   # "" outside a repository
+        out = subprocess.run(["git", "-C", folder, "rev-parse", "--show-toplevel"], capture_output=True).stdout
+        return os.fsdecode(out).rstrip("\n")
+
+    names, root = {"slice-method.json"}, top(repo)
+    for path in (config_path, profile_file(load_json(config_path), config_path, profile_path), __file__,
+                 os.path.join(os.path.dirname(os.path.abspath(__file__)), "gate.sh")):
+        for p in {path, os.path.realpath(path)} if path else ():
+            folder = os.path.realpath(os.path.dirname(p) or ".")
+            names |= {os.path.relpath(os.path.join(folder, os.path.basename(p)), t) for t in (root, top(folder)) if t}
+    return names
+
+
+def test_scope(cfg, repo, base, head, deciding):
+    """The tests the diff needs (module docstring, "Test scope"). `deciding`: scope_files()."""
+    # "ignore = all" in .gitmodules hides a submodule entry from a plain git diff
+    raw = git_diff(repo, base, head, "--raw", "--no-renames", "--ignore-submodules=none")
+    entries = dict(zip(raw[1::2], raw[::2]))   # path -> ":<old mode> <new mode> <old id> <new id> <status>"
+    files = list(entries)
+    gone = {f for f, entry in entries.items() if entry.endswith(" D")}
     is_doc, is_test, is_excluded = path_kinds(cfg)
-    code = [f for f in files if not is_doc(f) or LISTS.search(f)]
+
+    def document(f):
+        if not is_doc(f) or LISTS.search(f) or "160000" in entries[f][1:].split()[:2]:   # 160000: a submodule entry
+            return False
+        # a documents folder: a docs pattern that needs more of the path than the bare file name
+        in_folder = any(re.search(p, f) and not re.search(p, os.path.basename(f)) for p in cfg["docs_paths"])
+        return in_folder or f.lower().endswith(".md") or not risk_evidence(cfg, [f])
+
+    code = [f for f in files if not document(f)]
     everything = {**cfg, "docs_paths": [], "exclude_paths": []}   # `code` is sorted out already: each file counts
-    runnable = [f for f in code if not (f in gone and is_test(f))]   # a deleted test cannot be run
-    tests, _mapping, unmapped = affected_tests(everything, runnable, map_tests=True) if runnable else \
-        affected_tests({**everything, "test_paths": []}, code)
+    tests, _mapping, unmapped = affected_tests(everything, code, map_tests=True, gone=gone)
     if any(re.search(r"[\x00-\x1f\x7f]", t) for t in tests):
         die("a changed file has a line break or another control character in its name; test selectors are one per line")
     known = bool(tests) and not (unmapped and not cfg["test_map_fallback"])
@@ -428,8 +463,11 @@ def test_scope(cfg, repo, base, head):
     route, reason = decide(risks, len(code), True, True, cfg["native_max_files"]) if code else \
         ("docs-only", "only documents changed")
     scope = TEST_SCOPE[route]
+    own = next((f for f in files if any(d == f or d.startswith(f + "/") for d in deciding)), None)   # "/": in a submodule
     if not files:
         scope, reason = "full", "no changed file against the base"
+    elif own:
+        scope, reason = "full", f"the diff changes {ascii(own)}, which decides the test scope"
     elif code and scope != "full":
         if not any(cfg["risk_paths"].values()):
             scope, reason = "full", "no routing.risk_paths configured, so the risk cannot be judged"
@@ -446,8 +484,9 @@ def cmd_scope(args):
     stage = args.get("stage")
     if stage not in STAGE_MAX or not args.get("base"):
         die("usage: route.py scope --base <ref> --stage dev|integration [--head HEAD] [--repo .] [--config f]")
-    cfg = routing_config(host_config(args, required=True), profile_arg(args))
-    result = test_scope(cfg, args.get("repo", "."), args["base"], args.get("head", "HEAD"))
+    repo, config, profile = args.get("repo", "."), host_config(args, required=True), profile_arg(args)
+    result = test_scope(routing_config(config, profile), repo, args["base"], args.get("head", "HEAD"),
+                        scope_files(repo, config, profile))
     result["stage_scope"] = min(result["test_scope"], STAGE_MAX[stage], key=SCOPES.index)
     print(json.dumps({"kind": "scope", "stage": stage, **result}))
     return 0
@@ -457,8 +496,9 @@ def cmd_check(args):
     declared = args.get("declared")
     if declared not in RANK or not args.get("base"):
         die("usage: route.py check --base <ref> --declared native|HAFIF|TAM [--head HEAD] [--repo .] [--config f]")
-    cfg = routing_config(host_config(args, required=True), profile_arg(args))
-    files = changed_files(args.get("repo", "."), args["base"], args.get("head", "HEAD"))
+    repo, config, profile = args.get("repo", "."), host_config(args, required=True), profile_arg(args)
+    cfg = routing_config(config, profile)
+    files = git_diff(repo, args["base"], args.get("head", "HEAD"), "--name-only")
     def matcher(key):
         pats = [re.compile(p) for p in cfg[key]]
         return lambda f: any(p.search(f) for p in pats)
@@ -481,7 +521,7 @@ def cmd_check(args):
         verdict, code = "OVER_CEREMONY", 0
     else:
         verdict, code = "OK", 0
-    scope = test_scope(cfg, args.get("repo", "."), args["base"], args.get("head", "HEAD"))
+    scope = test_scope(cfg, repo, args["base"], args.get("head", "HEAD"), scope_files(repo, config, profile))
     result = {"kind": "check", "declared": declared, "required": required, "verdict": verdict, "reason": reason,
               "files": len(files), "counted": len(counted), "evidence": evidence,
               "ui_candidate": "yes" if ui_hit else "unknown", "ui_paths": ui_hit[:10],
