@@ -54,9 +54,10 @@ It runs more, never less, when the diff does not tell: full when an unmapped fil
 when no routing.risk_paths exist, and when nothing changed. It is also full when the diff changes a file that decides the
 scope: the slice config, its stack profile, this script or the gate.sh next to it. Unlike the route it reads both sides
 of a move, counts "exclude_paths" files, and lets a test_map entry win for a changed test file (a shared helper is no
-test of its own). A deleted file keeps its map entry and the fallback; it is only never a selector itself.
+test of its own). A deleted file keeps its map entry and the fallback; it is only never a selector itself, also
+when an entry or the fallback names it.
 affected_known is false when affected_tests cannot stand for the diff (nothing mapped, or an unmapped file without a
-fallback). A document is what routing.docs_paths says, except: dependency and build lists named .txt; a submodule entry;
+fallback that the diff leaves in place). A document is what routing.docs_paths says, except: dependency and build lists named .txt; a submodule entry;
 and a file on a risk path that only its name or ending makes a document, outside a documents folder (src/pay/rates.txt).
 An .md file stays a document, wherever it is.
 """
@@ -185,6 +186,11 @@ def expand_groups(m, selector):
     return re.sub(r"\\(\d+)|\\g<(\w+)>", group, selector)
 
 
+def usable_fallback(cfg, gone):
+    """routing.test_map_fallback without the files that the diff deletes."""
+    return [t for t in cfg["test_map_fallback"] if t not in gone]
+
+
 def affected_tests(cfg, files, map_tests=False, gone=()):
     """Changed files -> (tests, mapping, unmapped). A test file is its own test (with map_tests: unless a
     routing.test_map entry matches it); docs and excluded paths need none; a code file matched by no routing.test_map
@@ -220,7 +226,7 @@ def affected_tests(cfg, files, map_tests=False, gone=()):
         if not hit:
             unmapped.append(f)
     for f in unmapped:
-        add(f, cfg["test_map_fallback"])
+        add(f, usable_fallback(cfg, gone))
     return tests, mapping, unmapped
 
 
@@ -458,7 +464,7 @@ def test_scope(cfg, repo, base, head, deciding):
     tests, _mapping, unmapped = affected_tests(everything, code, map_tests=True, gone=gone)
     if any(re.search(r"[\x00-\x1f\x7f]", t) for t in tests):
         die("a changed file has a line break or another control character in its name; test selectors are one per line")
-    known = bool(tests) and not (unmapped and not cfg["test_map_fallback"])
+    known = bool(tests) and not (unmapped and not usable_fallback(cfg, gone))
     risks = risk_evidence(cfg, [f for f in code if not is_test(f) and not is_excluded(f)])
     route, reason = decide(risks, len(code), True, True, cfg["native_max_files"]) if code else \
         ("docs-only", "only documents changed")
@@ -473,7 +479,9 @@ def test_scope(cfg, repo, base, head, deciding):
             scope, reason = "full", "no routing.risk_paths configured, so the risk cannot be judged"
         elif not known:
             scope = "full"
-            reason = f"{len(unmapped)} changed file(s) without a routing.test_map entry, no routing.test_map_fallback"
+            reason = f"{len(unmapped)} changed file(s) without a routing.test_map entry, " + (
+                "and every routing.test_map_fallback entry is deleted by the diff" if cfg["test_map_fallback"] else
+                "no routing.test_map_fallback")
         else:   # decide() also says "reversible single surface"; nobody told the gate that
             reason = "no risk fact" + (f", {len(unmapped)} unmapped file(s) add routing.test_map_fallback" if unmapped else "")
     return {"changed": len(files), "test_scope": scope, "test_scope_reason": reason, "affected_tests": tests,
