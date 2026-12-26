@@ -14,10 +14,12 @@
   "selfcheck": "scripts/standards-check.sh .",
   "gate": {
     "require_clean_tree": true,
+    "require_scope": true,
     "commands": [
-      { "name": "phpunit", "run": "{{test_command}} -c phpunit.l1.xml" },
+      { "name": "phpunit", "run": "{{test_command}} -c phpunit.l1.xml", "scopes": ["full"] },
+      { "name": "phpunit-affected", "run": "while IFS= read -r t; do {{test_command}} -c phpunit.l1.xml \"$t\" </dev/null || exit 1; done < \"{affected_tests_file}\"", "scopes": ["affected"] },
       { "name": "phpstan", "run": "{{static_analysis}}" },
-      { "name": "standards", "run": "{{standards_check}}" },
+      { "name": "standards", "run": "{{standards_check}}", "scopes": ["docs", "affected", "full"] },
       { "name": "boundaries", "run": "{{boundary_check}} --modules-dir=app/Modules --baseline=scripts/module-boundaries.json" },
       { "name": "browser-smoke", "run": "{{browser_smoke}}", "full_only": true }
     ]

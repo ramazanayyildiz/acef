@@ -165,12 +165,13 @@ printf '%s\n' "$out" | tail -n 1 | grep -q '^GATE INCOMPLETE .* pass=0 fail=0 sk
 smj "c['gate']={'commands':[{'name':'tests','run':'printf \"No tests \\\\033[33mexecuted!\\\\033[0m\\\\n\"'}]}"
 "$HERE/gate.sh" "$T" >/dev/null 2>&1; check "$?" 1 "ANSI colour inside 'No tests executed!' -> still FAIL"
 # shipped core example + every shipped adapter profile without browser_smoke (light and --full)
-python3 -c "import json,sys;c=json.load(open(sys.argv[1]));c.pop('stack_profile',None);c.pop('stack_profile',None);json.dump(c,open('slice-method.json','w'))" "$ROOT/docs/slice-lane/examples/slice-method.example.json"
+python3 -c "import json,sys;c=json.load(open(sys.argv[1]));c.pop('stack_profile',None);c['gate'].pop('require_scope',None);json.dump(c,open('slice-method.json','w'))" "$ROOT/docs/slice-lane/examples/slice-method.example.json"
 git commit -qam shipped >/dev/null
 for sp in "$ROOT"/stacks/*/profile.json; do   # every shipped adapter profile, minus one key the core example uses
     st=$(basename "$(dirname "$sp")")
     python3 -c "import json,sys;p=json.load(open(sys.argv[1]));p['placeholders'].pop('browser_smoke',None);json.dump(p,open(sys.argv[2],'w'))" "$sp" "$T.prof/$st-no-smoke.json"
     gate_case 2 "core example + shipped $st profile minus browser_smoke -> exit 2" --profile "$T.prof/$st-no-smoke.json" "$T"
+    printf '%s\n' "$out" | grep -q 'browser_smoke' && check 1 1 "refused for the missing key" || check 0 1 "refused for the missing key"
     gate_case 2 "same with --full -> exit 2" --full --profile "$T.prof/$st-no-smoke.json" "$T"
 done
 printf '{ "stack": "node-example", "profile_version": "1.0.0", "placeholders": { "test_command": "npm test --silent", "boundary_check": "true", "standards_check": "scripts/standards-check.sh {tree}", "browser_smoke": "npm run smoke" } }\n' > "$T.prof/node-no-stan.json"
