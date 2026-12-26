@@ -34,8 +34,9 @@ counted and stand in the weekly retro.
   - `{tree}`, `{port}` and `{affected_tests_file}` are filled in as plain text, without `sed`. Before, a `#` in the tree path
     meant that no command ran and the gate passed; `&` and `\` came out as something else. If filling in fails or leaves no
     command, that command is a FAIL `not run`. The shell still reads the result: without quotes, a tree path such as `a;true`
-    can turn a failing command into a PASS, as before. A reader of shell quoting inside the gate was tried and taken out again
-    (coordinator's ruling, 2026-12-26): too much upkeep for names we do not use.
+    can turn a failing command into a PASS, as before, and `a&true` now can too (`sed` made another path of it). A reader of
+    shell quoting inside the gate was tried and taken out again (coordinator's ruling, 2026-12-26): too much upkeep for names
+    we do not use.
   - A command counts as started once its log is open and the tree can be entered. One that gets no further is a FAIL `not
     run`, and the gate no longer prints an older log as if it were this run's.
   - **Changed for every host:** the two points above, and an option given twice is now a usage error; before, the last one

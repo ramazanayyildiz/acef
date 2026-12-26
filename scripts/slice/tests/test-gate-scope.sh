@@ -227,6 +227,14 @@ a\b:--:-y
 a&b:--:-y
 a&true:--:Py
 EOP
+# the reviewer's case, word for word (review round 2, P1)
+cfg quoted 'c["gate"]["commands"]=[{"name":"here","run":"test -d \"{tree}\" && echo here"},{"name":"extra","run":"echo extra","full_only":True}]'
+git worktree add -q "$T/a(b)" code
+out=$(bash "$HERE/gate.sh" --config "$T/cfg/quoted.json" "$T/a(b)" 2>&1); check "$?" 0 "a quoted path with a bracket: light gate passes"
+has "$out" " light pass=1 fail=0 " "a quoted path with a bracket: one pass"; check "$(cat "$T/a(b)/.tmp/gate/here.log")" "here" "a quoted path with a bracket: the command ran"
+out=$(bash "$HERE/gate.sh" --config "$T/cfg/quoted.json" --full "$T/a(b)" 2>&1); check "$?" 0 "a quoted path with a bracket: full gate passes"
+has "$out" " full pass=2 fail=0 " "a quoted path with a bracket: two passes"
+git worktree remove --force "$T/a(b)"
 
 # ---- a command that could not be filled in, or of which nothing is left, is a FAIL and never a run of nothing
 # broken <what it prints> <exit code>: a python3 that answers so when it is asked to fill in this command, and only then
