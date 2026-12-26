@@ -192,17 +192,24 @@ export GATE_LOG_DIR="$T/logs#1"
 g code --full; check "$rc:$ran" "1:lint suite " "log folder with #: every command runs"
 has "$last" "GATE FAIL " "log folder with #: a failing suite is a FAIL"; has "$last" " pass=1 fail=1 " "log folder with #: one passed, one failed"
 check "$(cat "$GATE_LOG_DIR/lint.log")" "lint" "log folder with #: the command itself ran, not an empty one"
-CFG=std; GATE_LOG_DIR="$T/a & b|c#"
-g code --base main $D; check "$rc:$(cat "$GATE_LOG_DIR/tests-affected.log")" "0:ran[spec/a]" "log folder with space, &, | and #: the selectors arrive"
+CFG=std; GATE_LOG_DIR="$T/a b#c"
+g code --base main $D; check "$rc:$(cat "$GATE_LOG_DIR/tests-affected.log")" "0:ran[spec/a]" "log folder with a space and #: the selectors arrive"
 GATE_LOG_DIR="$T/x\$(touch PWNED)"
 g code --base main $D; check "$rc:$ran" "1:links lint tests-affected " "log folder the shell would read as code: that command is a FAIL, the others run"
 has "$out" "FAIL tests-affected 0s not run: " "the FAIL says that the command did not run"
 [ -e PWNED ] && check 1 0 "nothing was executed from the path" || check 0 0 "nothing was executed from the path"
 rm -f PWNED; unset GATE_LOG_DIR
-git checkout -q main; git worktree add -q "$T/t&r#e" code
+git checkout -q main; git worktree add -q "$T/t r#e" code
 cfg tree 'c["gate"]["commands"]=[{"name":"here","run":"test \"{tree}\" = \"$(pwd -P)\""}]'
-out=$(bash "$HERE/gate.sh" --config "$T/cfg/tree.json" "$T/t&r#e" 2>&1); check "$?" 0 "{tree} with & and # is the tree"
-git worktree remove --force "$T/t&r#e"
+out=$(bash "$HERE/gate.sh" --config "$T/cfg/tree.json" "$T/t r#e" 2>&1); check "$?" 0 "{tree} with a space and # is the tree"
+git worktree remove --force "$T/t r#e"
+# without quotes in the command (a shipped profile writes {tree} so) the rest of such a path would be a command of its own
+cfg bare 'c["gate"]["commands"]=[{"name":"red","run":"false {tree}"}]'
+for p in 'a;true' 'a&true' 'a|true' 'a #b' 'a(b)' "a'b" 'a*' 'a[b]' 'a{b,c}' 'a>b'; do
+    git worktree add -q "$T/$p" code; out=$(bash "$HERE/gate.sh" --config "$T/cfg/bare.json" "$T/$p" 2>&1); rc=$?
+    check "$rc" 1 "{tree} without quotes, path $p: FAIL"; has "$out" "FAIL red 0s not run: {tree} is" "{tree} without quotes, path $p: not run"
+    git worktree remove --force "$T/$p"
+done
 
 # ---- two gates at once in one tree: each reads its own scope and its own selectors
 # hold <name>: says that it is there (<name>.on) and waits, at most 20 s, until the other run is over (<name>.off)
@@ -265,6 +272,7 @@ on_host own-profile; echo y > src/a/x.js; edit profile.json '"placeholders"' '"r
 on_host own-route; echo y > src/pay/z; edit scripts/route.py '"TAM": "full"' '"TAM": "docs"'; done_br own-route
 on_host own-blind; echo y > src/pay/z; edit scripts/route.py '"TAM": "full"' '"TAM": "docs"'; edit scripts/route.py '    elif own:' '    elif False:'; done_br own-blind
 on_host own-gate; echo y > src/a/x.js; echo '# x' >> scripts/gate.sh; done_br own-gate
+on_host own-suite; echo y > src/a/x.js; edit slice-method.json '"echo suite"' '"true"'; done_br own-suite
 on_host own-nothing; echo y > src/a/x.js; done_br own-nothing
 CFG=../repo/slice-method; GATE=$T/repo/scripts/gate.sh
 for c in config:slice-method.json profile:profile.json route:scripts/route.py gate:scripts/gate.sh; do
@@ -282,6 +290,11 @@ git checkout -q host; git worktree add -q "$T/hw" own-gate
 out=$(bash "$T/repo/scripts/gate.sh" --base host $I "$T/hw" 2>&1); has "$out" "changes 'scripts/gate.sh', which decides" "a gate started from another checkout of the host sees it too"
 git -C "$T/hw" checkout -q --detach own-profile
 out=$(bash "$T/repo/scripts/gate.sh" --config "$T/repo/slice-method.json" --base host $I "$T/hw" 2>&1); has "$out" "changes 'profile.json', which decides" "a config and profile read from another checkout of the host too"
+# gate and config of the merge target: a change that empties its own suite is measured by the suite it takes out
+git -C "$T/hw" checkout -q --detach own-suite
+out=$(bash "$T/repo/scripts/gate.sh" --config "$T/repo/slice-method.json" --base host $I "$T/hw" 2>&1); check "$?" 0 "gate and config of the merge target: runs"
+check "$(cat "$T/hw/.tmp/gate/suite.log")" "suite" "gate and config of the merge target: the old suite runs"
+has "$out" "changes 'slice-method.json', which decides" "gate and config of the merge target: full, for the changed config"
 git worktree remove --force "$T/hw"; git checkout -q main
 CFG=std; GATE=$HERE/gate.sh
 
