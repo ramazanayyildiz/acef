@@ -186,7 +186,7 @@ cfg red 'A[1]["run"]="false"'; CFG=red; g code --base main $D; check "$rc" 1 "a 
 
 # ==== review round 1 of PR #50 (2026-12-26): the reviewer's reproductions
 rm -rf .git/acef
-# ---- paths reach a command as data: no sed text, no shell text, and a failed expansion is a FAIL
+# ---- paths are filled in as plain text: nothing in them is read by the replacement, and a run of nothing is a FAIL
 cfg plain 'c["gate"]["commands"]=[{"name":"lint","run":"echo lint"},{"name":"suite","run":"false","full_only":True}]'; CFG=plain
 export GATE_LOG_DIR="$T/logs#1"
 g code --full; check "$rc:$ran" "1:lint suite " "log folder with #: every command runs"
@@ -194,103 +194,57 @@ has "$last" "GATE FAIL " "log folder with #: a failing suite is a FAIL"; has "$l
 check "$(cat "$GATE_LOG_DIR/lint.log")" "lint" "log folder with #: the command itself ran, not an empty one"
 CFG=std; GATE_LOG_DIR="$T/a b#c"
 g code --base main $D; check "$rc:$(cat "$GATE_LOG_DIR/tests-affected.log")" "0:ran[spec/a]" "log folder with a space and #: the selectors arrive"
-GATE_LOG_DIR="$T/x\$(touch PWNED)"
-g code --base main $D; check "$rc:$(cat "$GATE_LOG_DIR/tests-affected.log")" "0:ran[spec/a]" "log folder that reads like shell code: the selectors arrive"
-[ -e PWNED ] && check 1 0 "nothing was executed from the path" || check 0 0 "nothing was executed from the path"
-rm -f PWNED; GATE_LOG_DIR="$T/a
-b"
-g code --base main $D; check "$rc:$ran" "1:links lint tests-affected " "log folder with a line break: that command is a FAIL, the others run"
-has "$out" "FAIL tests-affected 0s not run: {affected_tests_file} is '" "log folder with a line break: not run"; has "$out" "a line break cannot stand in a command" "log folder with a line break: says so"
 unset GATE_LOG_DIR
 git checkout -q main; git worktree add -q "$T/t r#e" code
 cfg tree 'c["gate"]["commands"]=[{"name":"here","run":"test \"{tree}\" = \"$(pwd -P)\""}]'
 out=$(bash "$HERE/gate.sh" --config "$T/cfg/tree.json" "$T/t r#e" 2>&1); check "$?" 0 "{tree} with a space and # is the tree"
 git worktree remove --force "$T/t r#e"
 
-# ---- the path table (review round 2, P1): whatever really ran on main runs the same, and a red command is never PASS
-# Each form of a command runs twice: "see" prints what it was given, "red" is the same command and always fails. In a row,
-# one sign per form: y = the command got the path itself, - = it got something else or did not run, P = the red one passed.
-# The second column is main (50a11656da), measured by this same loop: TABLE_GATE=<file with that gate.sh> bash <this file>.
-printf '#!/bin/sh\n[ "$1" != -c ] || shift\nfor a in "$@"; do printf "got[%%s]" "$a"; done\n' > "$T/cfg/see"
+# ---- the path table: {tree} is plain text that sh reads, so quotes around it do what they do in any command
+# Two forms: bare, and in double quotes. Each runs twice: "see" prints what it was given, "red" is the same command and
+# always fails. One sign per form: y = the command got the path itself, - = it got something else or failed, P = the red one
+# passed. Columns: path, main (50a11656da), this gate. TABLE_GATE=<file with main's gate.sh> bash <this file> measures main:
+# its rows then show main's signs.
+printf '#!/bin/sh\nfor a in "$@"; do printf "got[%%s]" "$a"; done\n' > "$T/cfg/see"
 printf '#!/bin/sh\nexit 1\n' > "$T/cfg/red"; chmod +x "$T/cfg/see" "$T/cfg/red"
-python3 - "$T/cfg" <<'PY'
-import json, sys
-FORMS = ["P {tree}", 'P "{tree}"', "P '{tree}'",                                          # bare, double quotes, single quotes
-         'bash -c "P {tree}"', "bash -c \"P '{tree}'\"", 'bash -c "P \\"{tree}\\""',        # a script in double quotes: bare, '', "" in it
-         "bash -c 'P {tree}'", "bash -euo pipefail -c 'P \"{tree}\"'",                      # a script in single quotes: bare, "" in it
-         "bash -c 'P \"$1\"' _ \"{tree}\"", 'eval :; sh P -c "{tree}"',                       # an argument next to a script, and a -c of another program
-         'if true; then eval "P {tree}"; fi', 'x="$(P "{tree}")" && printf %s "$x"', 'x=`P "{tree}"` && printf %s "$x"', 'x="${E:-{tree}/y}" && P "${x%/y}"']
-json.dump({"gate": {"commands": [{"name": f"{p}-{i}", "run": f.replace("P", f"{sys.argv[1]}/{p}")}
-                                 for i, f in enumerate(FORMS) for p in ("see", "red")]}}, open(sys.argv[1] + "/forms.json", "w"))
-PY
+cfg forms 'c["gate"]["commands"]=[{"name":f"{p}-{q}","run":f"\"'"$T"'/cfg/{p}\" "+t} for q,t in (("bare","{tree}"),("quoted","\"{tree}\"")) for p in ("see","red")]'
 row() { # <path name>
     git worktree add -q "$T/$1" code; bash "${TABLE_GATE:-$HERE/gate.sh}" --config "$T/cfg/forms.json" "$T/$1" > "$T/row.out" 2>&1
-    python3 - "$T/row.out" "$T/$1" <<'PY'
-import os, sys
-out, tree, i = open(sys.argv[1], encoding="utf-8", errors="replace").read(), sys.argv[2], 0
-while f" see-{i} " in out:
-    log = os.path.join(tree, ".tmp/gate", f"see-{i}.log")
-    seen = open(log, encoding="utf-8", errors="replace").read() if os.path.exists(log) else ""
-    print("P" if f"PASS red-{i} " in out else "y" if seen == f"got[{tree}]" and f"PASS see-{i} " in out else "-", end="")
-    i += 1
-PY
-    [ ! -e "$T/$1/PWNED" ] || printf ' and a part of the path was executed'
+    for q in bare quoted; do
+        if grep -q "^PASS red-$q " "$T/row.out"; then printf P
+        elif grep -q "^PASS see-$q " "$T/row.out" && [ "$(cat "$T/$1/.tmp/gate/see-$q.log")" = "got[$T/$1]" ]; then printf y; else printf -- -; fi
+    done
     git worktree remove --force "$T/$1"
 }
-git checkout -q main
-while IFS=: read -r p main; do
-    check "$(row "$p")" "yyyyyyyyyyyyyy" "path table, $p (main: $main)"
-done <<'EOP'
-plain:yyyyyyyyyyyyyy
-a b:-yy-yy-yyy-yyy
-a(b):-yy-yy-yyy-yyy
-a&b:--------------
-a&true:--------------
-a;true:PyyPyyPyyyPyyy
-a#b:PPPPPPPPPPPPPP
-a #b:PPPPPPPPPPPPPP
-a'b:-y---y--yy-yy-
-a"b:--y-----------
-a$b:--y-----------
-a\b:--------------
-öç:yyyyyyyyyyyyyy
-a*[b]{c,d}|true:PyyPyyPyyyPyy-
-$(touch PWNED)`touch PWNED`'";true #\:PPPPPPPPPPPPPP
+while IFS=: read -r p main here; do check "$(row "$p")" "$here" "path table, $p (main: $main)"; done <<'EOP'
+plain:yy:yy
+öç~x:yy:yy
+a b:-y:-y
+a(b):-y:-y
+a;true:Py:Py
+a#b:PP:yy
+a\b:--:-y
+a&b:--:-y
+a&true:--:Py
 EOP
-# syntax in which it is easy to lose the quotes: the path arrives, or the gate says that it cannot tell; never a guess
-# (the bash 3.2 of macOS cannot read "$(case ...)" at all, so dash runs that one where it exists)
-python3 - "$T/cfg" "$(command -v dash || echo bash)" <<'PY'
-import json, sys
-RUNS = [("comment", "x=`true # it's`; P {tree}"), ("comment-end", "P {tree} # it's {tree}"), ("case", sys.argv[2] + """ -c 'x="$(case a in a) P {tree};; esac)" && printf %s "$x"'"""),
-        ("backtick", 'x="`P \\"{tree}\\"`" && printf %s "$x"'), ("trap", 'trap "P {tree} || exit 1" EXIT'), ("redirect", "bash 2>&1 -c 2>/dev/null 'P {tree}'"),
-        ("ansi-plain", "printf '' $'\\\\n'; P {tree}"), ("ansi", "printf '' $'it\\'s'; P {tree}"), ("slash", "P \\{tree}"), ("eval-joined", 'eval "P \\"" {tree} "\\""')]
-json.dump({"gate": {"commands": [{"name": f"{p}-{n}", "run": r.replace("P", f"{sys.argv[1]}/{p}")} for n, r in RUNS for p in ("see", "red")]
-                                + [{"name": "names-a-shell", "run": 'echo bash -c "{tree}"'}]}}, open(sys.argv[1] + "/syntax.json", "w"))
-PY
-for p in 'a;true' 'a b' 'a"b;true #'; do
-    git worktree add -q "$T/$p" code; out=$(bash "$HERE/gate.sh" --config "$T/cfg/syntax.json" "$T/$p" 2>&1)
-    check "$(printf '%s\n' "$out" | grep -c '^PASS red-')" 0 "syntax, path $p: no failing command passes"
-    for n in comment comment-end case backtick trap redirect ansi-plain; do
-        check "$(cat "$T/$p/.tmp/gate/see-$n.log")" "got[$T/$p]" "syntax, path $p: $n gets the path"; done
-    has "$out" "FAIL see-ansi 0s not run: the path has a character with a meaning to the shell, and the gate cannot tell how the shell reads it here (\$'...')" "syntax, path $p: \$'...' is refused"
-    has "$out" "FAIL see-slash 0s not run: the path has a character with a meaning to the shell, and the gate cannot tell how the shell reads it here (a backslash before it)" "syntax, path $p: a backslash before the placeholder is refused"
-    has "$out" "FAIL see-eval-joined 0s not run: the path has a character with a meaning to the shell, and the gate cannot tell how the shell reads it here (a quote or a bracket stays open)" "syntax, path $p: quotes over two arguments of eval are refused"
-    check "$(cat "$T/$p/.tmp/gate/names-a-shell.log")" "bash -c $T/$p" "syntax, path $p: a command that only names a shell gets the path"
-    git worktree remove --force "$T/$p"
-done
-git worktree add -q "$T/plain" code; out=$(bash "$HERE/gate.sh" --config "$T/cfg/syntax.json" "$T/plain" 2>&1); hasnt "$out" "not run" "syntax, ordinary path: nothing is refused"
-git worktree remove --force "$T/plain"
-cfg torn 'c["gate"]["commands"]=[{"name":"torn","run":"bash -c \"echo {tree} {tr\"ee}"}]'
-git worktree add -q "$T/a b" code; out=$(bash "$HERE/gate.sh" --config "$T/cfg/torn.json" "$T/a b" 2>&1); check "$?" 1 "a script with a placeholder in pieces: FAIL"
-has "$out" "the gate cannot tell how the shell reads it here (a placeholder in pieces)" "a script with a placeholder in pieces: says so"; git worktree remove --force "$T/a b"
-# the reviewer's case, word for word
-cfg quoted 'c["gate"]["commands"]=[{"name":"here","run":"test -d \"{tree}\" && echo here"},{"name":"extra","run":"echo extra","full_only":True}]'
-git worktree add -q "$T/a(b)" code
-out=$(bash "$HERE/gate.sh" --config "$T/cfg/quoted.json" "$T/a(b)" 2>&1); check "$?" 0 "a quoted path with a bracket: light gate passes"
-has "$out" " light pass=1 fail=0 " "a quoted path with a bracket: one pass"; check "$(cat "$T/a(b)/.tmp/gate/here.log")" "here" "a quoted path with a bracket: the command ran"
-out=$(bash "$HERE/gate.sh" --config "$T/cfg/quoted.json" --full "$T/a(b)" 2>&1); check "$?" 0 "a quoted path with a bracket: full gate passes"
-has "$out" " full pass=2 fail=0 " "a quoted path with a bracket: two passes"
-git worktree remove --force "$T/a(b)"
+
+# ---- a command that could not be filled in, or of which nothing is left, is a FAIL and never a run of nothing
+# broken <what it prints> <exit code>: a python3 that answers so when it is asked to fill in this command, and only then
+broken() { printf '#!/bin/sh\ncase "$*" in *"echo {port}"*) printf %%s "%s"; exit %s;; esac\nexec "%s" "$@"\n' "$1" "$2" "$PY3" > "$T/broken/python3"; chmod +x "$T/broken/python3"; }
+PY3=$(command -v python3); mkdir "$T/broken"; export GATE_PORT=8123
+cfg port 'c["gate"]["commands"]=[{"name":"lint","run":"echo lint"},{"name":"serve","run":"echo {port}"}]'; CFG=port
+g code; check "$rc:$(cat .tmp/gate/serve.log)" "0:8123" "{port} is filled in"
+broken "echo half" 1; PATH="$T/broken:$PATH" g code; check "$rc:$ran" "1:lint serve " "a replacement that fails halfway: FAIL, the others run"
+has "$out" "FAIL serve 0s not run: its placeholders could not be filled in" "a replacement that fails halfway: says so"
+broken "" 0; PATH="$T/broken:$PATH" g code; check "$rc:$ran" "1:lint serve " "a replacement that leaves nothing: FAIL, the others run"
+has "$out" "FAIL serve 0s not run: no command is left once its placeholders are filled in" "a replacement that leaves nothing: says so"
+unset GATE_PORT
+
+# ---- the part of the selector file's path that the gate makes itself needs no quotes
+cfg where 'c["gate"]["commands"]=[{"name":"where","run":"printf %s \"{affected_tests_file}\"","scopes":["affected"]}]'; CFG=where
+g code --base main $D; where=$(cat .tmp/gate/where.log); where=${where#"$T/repo/.tmp/gate/"}
+printf '%s\n' "$where" | LC_ALL=C grep -Eqx '[A-Za-z0-9._-]+/[A-Za-z0-9._-]+'; check "$?" 0 "selector file: only letters, digits, . _ - in the name the gate gives it ($where)"
+CFG=std
 
 # ---- two gates at once in one tree: each reads its own scope and its own selectors
 # hold <name>: says that it is there (<name>.on) and waits, at most 20 s, until the other run is over (<name>.off)

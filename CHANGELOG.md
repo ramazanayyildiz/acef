@@ -31,11 +31,11 @@ counted and stand in the weekly retro.
     changed, the tree has uncommitted changes, or the affected tests are unknown and a command needs them.
   - `gate.commands[].scopes` says where a command runs; without it, in `affected` and `full` as before. `{affected_tests_file}`
     is the path of a file with one selector per line, so a file name is never read as shell text. Each run has its own.
-  - A path reaches a command as one piece of data, whatever is in it. It is written with the quoting of the place it stands
-    in, and once more inside a `bash -c` script or an argument of `eval` or `trap`. A command whose quoting the gate cannot
-    follow is a FAIL `not run` for a path with a special character, never a guess. Before, it went through `sed` and then
-    to the shell as text: with a `#` in it no command ran and the gate passed, and `;true` could turn a failing command
-    into a PASS.
+  - `{tree}`, `{port}` and `{affected_tests_file}` are filled in as plain text, without `sed`. Before, a `#` in the tree path
+    meant that no command ran and the gate passed; `&` and `\` came out as something else. If filling in fails or leaves no
+    command, that command is a FAIL `not run`. The shell still reads the result: without quotes, a tree path such as `a;true`
+    can turn a failing command into a PASS, as before. A reader of shell quoting inside the gate was tried and taken out again
+    (coordinator's ruling, 2026-12-26): too much upkeep for names we do not use.
   - A command counts as started once its log is open and the tree can be entered. One that gets no further is a FAIL `not
     run`, and the gate no longer prints an older log as if it were this run's.
   - **Changed for every host:** the two points above, and an option given twice is now a usage error; before, the last one

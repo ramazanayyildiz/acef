@@ -36,7 +36,7 @@
             "additionalProperties": false,
             "properties": {
               "name": { "type": "string", "pattern": "^[a-z0-9][a-z0-9_-]*$" },
-              "run": { "type": "string", "description": "Ağaç kökünde `sh -c` ile çalışır. Önce {{anahtar}} yığın profilinden açılır (tanımsızsa kapı çıkış 2), sonra {tree}, {port} ve {affected_tests_file}. Yol, durduğu yerin tırnağına göre yazılır ve komuta tek parça veri olarak gider." },
+              "run": { "type": "string", "description": "Ağaç kökünde `sh -c` ile çalışır. Önce {{anahtar}} yığın profilinden açılır (tanımsızsa kapı çıkış 2), sonra {tree}, {port} ve {affected_tests_file}. Yol düz metin olarak konur, sonucu kabuk okur: \"{tree}\" biçiminde çift tırnak içinde yazın." },
               "full_only": { "type": "boolean", "default": false, "description": "Yalnız full kapsamında (`gate.sh --full` ya da türetilen full) koşar; scopes ile birlikte yazılamaz." },
               "scopes": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string", "enum": ["docs", "affected", "full"] }, "description": "Komutun koştuğu test kapsamları. Yoksa affected ve full. run içinde {affected_tests_file} (satır başına bir test seçicisi olan dosyanın yolu) varsa yalnız [\"affected\"] olabilir; tam takım için ayrı bir [\"full\"] komutu yazılır." },
               "allow_empty": { "type": "boolean", "default": false, "description": "Komut çıkış 0 verip çıktısı sıfır test koştuğunu söylese de (çekirdek kalıp + profil gate.zero_tests_patterns) PASS sayılır. Yoksa böyle bir koşu FAIL'dir. Dize \"true\"/\"false\" kabul edilmez: gate.sh çıkış 2." },

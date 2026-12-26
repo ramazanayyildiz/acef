@@ -60,8 +60,7 @@
     "Two gates at once in one tree write the same <name>.log in the default log folder, and the check for zero tests reads it. A gate that runs beside another one needs its own GATE_LOG_DIR.",
     "A deleted or moved test file without a map entry widens the scope like any unmapped file.",
     "A deleted selector is recognised when a map entry or the fallback is exactly the path of a deleted file. One that names a folder which the diff empties, or a deleted file with something behind it (file::case), stays in the list; what happens then depends on the host's runner.",
-    "A path is data in the command line that the gate starts, in a 'bash -c' script and in an argument of eval or trap. Text that gets to a shell in another way (ssh, su -c, make, a variable, a pipe into sh) is not covered: a tree path such as 'a;true' can still turn a failing command there into a PASS, as before this change.",
-    "gate.sh reads the quoting of a command itself, and only when a path has a special character. What it cannot follow is a FAIL 'not run' with the reason: $'...' with an escaped quote, quotes over two arguments of eval, a backslash right before a placeholder, a placeholder in pieces. A few such commands ran before with some paths.",
+    "Placeholders are filled in as plain text and the shell reads the result. A tree path or log folder with a character that has a meaning to the shell is not protected: without quotes, a tree path such as 'a;true' can turn a failing command into a PASS, as before this change; 'a&true' can too, which before came out as another path and failed. Hosts write \"{tree}\" in double quotes and keep such characters out of the names of worktrees and log folders. The shipped Laravel profile writes {tree} without quotes.",
     "The run log is one file per clone on one machine. Gate runs on another machine, runs that never reached a verdict (exit 2, killed) and full suites started without the gate are not in it.",
     "The full_runs detector counts a nightly or batch full run like any other when it was more than the diff asked for; a host raises the threshold for them.",
     "The affected tests are as good as the host's test map: a wrong entry selects the wrong tests and nothing notices before the next full run.",
@@ -72,17 +71,22 @@
     {
       "layer": "tests",
       "ref": "scripts/slice/tests/test-gate-scope.sh",
-      "note": "2026-12-26: committed red first, now 389 checks pass. 51 removals or changes of a rule (gate 28, route and schema 15, counting 8) each turn a case red; six survived the first round because their cases tested another guard, and were fixed."
+      "note": "2026-12-26: committed red first, now 340 checks pass. 51 removals or changes of a rule (gate 28, route and schema 15, counting 8) each turn a case red; six survived the first round because their cases tested another guard, and were fixed."
     },
     {
       "layer": "tests",
       "ref": "note:review-round-1",
-      "note": "2026-12-26, independent review of PR #50 (Codex): REVISE, 5 P1 and 5 P2. The reproductions were committed as failing cases first, then fixed. 40 removals or changes of the new rules (gate 19, route 15, counting 6) each turn the case for that rule red; two were not caught at first because the fixture host had no fallback, and the fixture was fixed. Three more wrong passes were found and fixed on the way: two gates at once also shared the scope answer; a submodule that .gitmodules hides from git diff was not seen; a tree path such as 'x;true' ended an unquoted {tree} command and started another."
+      "note": "2026-12-26, independent review of PR #50 (Codex): REVISE, 5 P1 and 5 P2. The reproductions were committed as failing cases first, then fixed. 40 removals or changes of the new rules (gate 19, route 15, counting 6) each turn the case for that rule red; two were not caught at first because the fixture host had no fallback, and the fixture was fixed. Three more wrong passes were found and fixed on the way: two gates at once also shared the scope answer; a submodule that .gitmodules hides from git diff was not seen; a tree path such as 'x;true' ended an unquoted {tree} command and started another. The last one is open again since round 3, by the coordinator's ruling."
     },
     {
       "layer": "tests",
       "ref": "note:review-round-2",
-      "note": "2026-12-26, second review of PR #50 (Codex): REVISE, 1 P1, 2 P2, 2 P3. The reproductions were committed as failing cases first (73e0dd5), then fixed. Path table: 15 paths in 14 forms of a command, main's gate (50a11656da) measured by the same loop. Every form that worked on main works, all 210 cells get the real path, and no failing command passes (on main 50 cells did). 35 removals or changes of the new rules each turn the case for that rule red; one was not caught at first and its case was changed. Random commands found more ways to lose the quoting, now followed or refused and each with a case; after that 1800 random token sequences under sh, dash and bash gave no failing command a PASS. That fuzz script is not kept, so this last point cannot be replayed."
+      "note": "2026-12-26, second review of PR #50 (Codex): REVISE, 1 P1, 2 P2, 2 P3. The reproductions were committed as failing cases first (73e0dd5), then fixed. 35 removals or changes of the new rules each turned the case for that rule red; one was not caught at first and its case was changed. A part of them tested the reader of shell quoting that round 3 took out."
+    },
+    {
+      "layer": "tests",
+      "ref": "note:review-round-3",
+      "note": "2026-12-26, coordinator's ruling on PR #50: the reader of shell quoting in gate.sh is out (about 100 lines), placeholders are plain text. Path table: 9 paths, bare and in double quotes, main's gate (50a11656da) measured by the same loop. Every form that worked on main works; in double quotes all 9 arrive. Bare, 'a;true' passes a failing command as on main, and 'a&true' does so now too. Five removals or changes (a failed replacement ignored, an empty command run, a special character in the folder or in the file name of the selector list, sed put back) each turn the case for that rule red."
     },
     {
       "layer": "cli",

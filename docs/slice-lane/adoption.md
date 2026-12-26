@@ -107,10 +107,10 @@ Leave `--base` and `--stage` out until the steps are done.
    At least one command needs `docs`, else a diff with only documents fails the gate. `{affected_tests_file}` is the path
    of a file with one selector per line. The names come from the diff: read the file line by line, as above, and never
    put its content on a command line with `$(cat …)`. The loop starts the test command once per selector; a runner that
-   reads a list file is faster. A path reaches the command as one piece of data, whatever is in it, with or
-   without quotes around the placeholder and also in a `bash -c` script. A path with a special character in a command whose
-   quoting the gate cannot follow (`$'it\'s'`) is a FAIL `not run`, with the reason. Not covered: text that gets to a shell in
-   another way (`ssh`, `su -c`, `make`, a variable, a pipe into `sh`). Use plain folder names there.
+   reads a list file is faster. Paths are filled in as plain text and the shell reads the result:
+   write `"{tree}"` in double quotes, and keep characters with a meaning to the shell (`;`, `&`, `|`, `$`, a quote, a
+   backslash) out of the names of worktrees and log folders. Without quotes, a tree path such as `a;true` can turn a
+   failing command into a PASS.
 5. **Callers.** `--stage dev` for the developer, the reviewer, the clean-tree re-run and after the merge
    (`--base <merge>^1`); `--stage integration` on the final head before the merge. Commit first: a derived scope on a
    dirty tree is refused, also with `--allow-dirty`.
