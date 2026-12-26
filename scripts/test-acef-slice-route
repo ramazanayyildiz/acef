@@ -388,6 +388,12 @@ assert.deepEqual(sc.unmapped, ["spec/a/gone.js"], "a deleted test without a map 
 assert.equal(sc.test_scope, "full", "a deleted test, no map entry, no fallback");
 sc = scopeOf("gone-test-and-code", "integration", scopeCfg("gone-fallback", { test_map_fallback: ["spec"] }));
 assert.equal(sc.test_scope, "affected"); assert.deepEqual(sc.affected_tests, ["spec/a", "spec"], "the fallback applies to a deleted test too");
+sc = scopeOf("gone-test-and-code", "integration", scopeCfg("gone-fallback-self", { test_map_fallback: ["spec/a/gone.js"] }));
+assert.equal(sc.test_scope, "full", "a fallback that names only the deleted test is no fallback"); assert.equal(sc.affected_known, false);
+assert.deepEqual(sc.affected_tests, ["spec/a"], "a deleted fallback is no selector");
+assert.match(sc.test_scope_reason, /1 changed file\(s\) without a routing\.test_map entry, and every routing\.test_map_fallback entry is deleted by the diff/);
+sc = scopeOf("gone-test-and-code", "integration", scopeCfg("gone-fallback-part", { test_map_fallback: ["spec/a/gone.js", "spec"] }));
+assert.equal(sc.test_scope, "affected"); assert.deepEqual(sc.affected_tests, ["spec/a", "spec"], "the fallback that is left applies, the deleted one does not");
 sc = scopeOf("gone-helper-and-code");
 assert.deepEqual(sc.affected_tests, ["spec", "spec/a"], "a deleted helper keeps its map entry next to other changes");
 // a map entry that names the deleted file itself selects nothing: the file is unmapped, never a selector that cannot run

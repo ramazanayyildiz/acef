@@ -195,21 +195,72 @@ check "$(cat "$GATE_LOG_DIR/lint.log")" "lint" "log folder with #: the command i
 CFG=std; GATE_LOG_DIR="$T/a b#c"
 g code --base main $D; check "$rc:$(cat "$GATE_LOG_DIR/tests-affected.log")" "0:ran[spec/a]" "log folder with a space and #: the selectors arrive"
 GATE_LOG_DIR="$T/x\$(touch PWNED)"
-g code --base main $D; check "$rc:$ran" "1:links lint tests-affected " "log folder the shell would read as code: that command is a FAIL, the others run"
-has "$out" "FAIL tests-affected 0s not run: " "the FAIL says that the command did not run"
+g code --base main $D; check "$rc:$(cat "$GATE_LOG_DIR/tests-affected.log")" "0:ran[spec/a]" "log folder that reads like shell code: the selectors arrive"
 [ -e PWNED ] && check 1 0 "nothing was executed from the path" || check 0 0 "nothing was executed from the path"
 rm -f PWNED; unset GATE_LOG_DIR
 git checkout -q main; git worktree add -q "$T/t r#e" code
 cfg tree 'c["gate"]["commands"]=[{"name":"here","run":"test \"{tree}\" = \"$(pwd -P)\""}]'
 out=$(bash "$HERE/gate.sh" --config "$T/cfg/tree.json" "$T/t r#e" 2>&1); check "$?" 0 "{tree} with a space and # is the tree"
 git worktree remove --force "$T/t r#e"
-# without quotes in the command (a shipped profile writes {tree} so) the rest of such a path would be a command of its own
-cfg bare 'c["gate"]["commands"]=[{"name":"red","run":"false {tree}"}]'
-for p in 'a;true' 'a&true' 'a|true' 'a #b' 'a(b)' "a'b" 'a*' 'a[b]' 'a{b,c}' 'a>b'; do
-    git worktree add -q "$T/$p" code; out=$(bash "$HERE/gate.sh" --config "$T/cfg/bare.json" "$T/$p" 2>&1); rc=$?
-    check "$rc" 1 "{tree} without quotes, path $p: FAIL"; has "$out" "FAIL red 0s not run: {tree} is" "{tree} without quotes, path $p: not run"
-    git worktree remove --force "$T/$p"
-done
+
+# ---- the path table (review round 2, P1): whatever really ran on main runs the same, and a red command is never PASS
+# Each form of a command runs twice: "see" prints what it was given, "red" is the same command and always fails. In a row,
+# one sign per form: y = the command got the path itself, - = it got something else or did not run, P = the red one passed.
+# The second column is main (50a11656da), measured by this same loop: TABLE_GATE=<file with that gate.sh> bash <this file>.
+printf '#!/bin/sh\n[ "$1" != -c ] || shift\nfor a in "$@"; do printf "got[%%s]" "$a"; done\n' > "$T/cfg/see"
+printf '#!/bin/sh\nexit 1\n' > "$T/cfg/red"; chmod +x "$T/cfg/see" "$T/cfg/red"
+python3 - "$T/cfg" <<'PY'
+import json, sys
+FORMS = ["P {tree}", 'P "{tree}"', "P '{tree}'",                                          # bare, double quotes, single quotes
+         'bash -c "P {tree}"', "bash -c \"P '{tree}'\"", 'bash -c "P \\"{tree}\\""',        # a script in double quotes: bare, '', "" in it
+         "bash -c 'P {tree}'", "bash -c 'P \"{tree}\"'",                                    # a script in single quotes: bare, "" in it
+         "bash -euo pipefail -c 'P \"$1\"' _ \"{tree}\"", 'sh P -c "{tree}"',                # an argument next to a script, and a -c of another program
+         'eval "P {tree}"', 'x="$(P "{tree}")" && printf %s "$x"', 'x=`P "{tree}"` && printf %s "$x"']
+json.dump({"gate": {"commands": [{"name": f"{p}-{i}", "run": f.replace("P", f"{sys.argv[1]}/{p}")}
+                                 for i, f in enumerate(FORMS) for p in ("see", "red")]}}, open(sys.argv[1] + "/forms.json", "w"))
+PY
+row() { # <path name>
+    git worktree add -q "$T/$1" code; bash "${TABLE_GATE:-$HERE/gate.sh}" --config "$T/cfg/forms.json" "$T/$1" > "$T/row.out" 2>&1
+    python3 - "$T/row.out" "$T/$1" <<'PY'
+import os, sys
+out, tree, i = open(sys.argv[1], encoding="utf-8", errors="replace").read(), sys.argv[2], 0
+while f" see-{i} " in out:
+    log = os.path.join(tree, ".tmp/gate", f"see-{i}.log")
+    seen = open(log, encoding="utf-8", errors="replace").read() if os.path.exists(log) else ""
+    print("P" if f"PASS red-{i} " in out else "y" if seen == f"got[{tree}]" and f"PASS see-{i} " in out else "-", end="")
+    i += 1
+PY
+    [ ! -e "$T/$1/PWNED" ] || printf ' and a part of the path was executed'
+    git worktree remove --force "$T/$1"
+}
+git checkout -q main
+while IFS=: read -r p main; do
+    check "$(row "$p")" "yyyyyyyyyyyyy" "path table, $p (main: $main)"
+done <<'EOP'
+plain:yyyyyyyyyyyyy
+a b:-yy-yy-yyy-yy
+a(b):-yy-yy-yyy-yy
+a&b:-------------
+a&true:-------------
+a;true:PyyPyyPyyyPyy
+a#b:PPPPPPPPPPPPP
+a #b:PPPPPPPPPPPPP
+a'b:-y---y--yy-yy
+a"b:--y----------
+a$b:--y----------
+a\b:-------------
+öç:yyyyyyyyyyyyy
+a*[b]{c,d}|true:PyyPyyPyyyPyy
+$(touch PWNED)`touch PWNED`'";true #\:PPPPPPPPPPPPP
+EOP
+# the reviewer's case, word for word
+cfg quoted 'c["gate"]["commands"]=[{"name":"here","run":"test -d \"{tree}\" && echo here"},{"name":"extra","run":"echo extra","full_only":True}]'
+git worktree add -q "$T/a(b)" code
+out=$(bash "$HERE/gate.sh" --config "$T/cfg/quoted.json" "$T/a(b)" 2>&1); check "$?" 0 "a quoted path with a bracket: light gate passes"
+has "$out" " light pass=1 fail=0 " "a quoted path with a bracket: one pass"; check "$(cat "$T/a(b)/.tmp/gate/here.log")" "here" "a quoted path with a bracket: the command ran"
+out=$(bash "$HERE/gate.sh" --config "$T/cfg/quoted.json" --full "$T/a(b)" 2>&1); check "$?" 0 "a quoted path with a bracket: full gate passes"
+has "$out" " full pass=2 fail=0 " "a quoted path with a bracket: two passes"
+git worktree remove --force "$T/a(b)"
 
 # ---- two gates at once in one tree: each reads its own scope and its own selectors
 # hold <name>: says that it is there (<name>.on) and waits, at most 20 s, until the other run is over (<name>.off)
@@ -324,6 +375,36 @@ check "$rc:$(logged full_started)" "1:true" "a suite that fails did start"
 CFG=whole; g code --full; check "$(logged full_started)" "true" "no command for the full scope alone: any command that started counts"
 g code; check "$(logged full_started)" "false" "the same commands in a light run: no full run"
 CFG=std; g code --base main $D; check "$(logged full_started)" "false" "an affected run started no full suite"
+
+# ---- a command that never started (review round 2, P2): its log cannot be opened, or the tree cannot be entered
+cfg blocked 'c["gate"]["commands"]=[{"name":"suite","run":"touch .tmp/actually-started","full_only":True}]'; CFG=blocked
+git checkout -q code; rm -rf .tmp; mkdir -p .tmp/gate; echo "output of an earlier run" > .tmp/gate/suite.log
+blocked() { # <label>
+    check "$rc:$(logged due):$(logged scope):$(logged full_started)" '1:"affected":"full":false' "$1: FAIL, and no full run is counted"
+    [ -e .tmp/actually-started ]; check "$?" 1 "$1: the command did not run"
+    has "$out" "FAIL suite 0s not run: cannot write $T/repo/.tmp/gate/suite.log" "$1: says so"
+    hasnt "$out" "output of an earlier run" "$1: prints nothing of an earlier run"; }
+chmod 444 .tmp/gate/suite.log
+g code --base main $I --full --reason "check batch"; blocked "log that cannot be written"
+cfg blocked 'c["gate"]["commands"]=[{"name":"suite","run":"test -d \"{tree}\" && touch .tmp/actually-started","full_only":True}]'
+g code --base main $I --full --reason "check batch"; blocked "log that cannot be written, command with {tree}"
+rm -rf .tmp; git checkout -q main; git worktree add -q "$T/away" code
+cfg away 'c["gate"]["commands"]=[{"name":"move","run":"mv \"{tree}\" \"{tree}.x\""},{"name":"suite","run":"touch \"'"$T"'/actually-started\"","full_only":True}]'
+mkdir "$T/away-logs"; echo "output of an earlier run" > "$T/away-logs/suite.log"
+out=$(GATE_LOG_DIR="$T/away-logs" bash "$HERE/gate.sh" --config "$T/cfg/away.json" --full "$T/away" 2>/dev/null); check "$?" 1 "tree that is gone: FAIL"
+[ -e "$T/actually-started" ]; check "$?" 1 "tree that is gone: the command did not run"
+has "$out" "FAIL suite 0s not run: cannot enter $T/away" "tree that is gone: says so"; hasnt "$out" "output of an earlier run" "tree that is gone: prints nothing of an earlier run"
+mv "$T/away.x" "$T/away"; git worktree remove --force "$T/away"
+
+# ---- a fallback that the diff deletes selects nothing (review round 2, P2)
+br gone-fallback; git rm -q spec/support/base.js; mkdir -p lib; echo y > lib/x.js; echo y > src/a/x.js; done_br gone-fallback
+cfg gone1 'c["routing"]["test_map_fallback"]=["spec/support/base.js"]'; CFG=gone1
+g gone-fallback --base main $I; check "$rc:$ran" "0:links lint smoke suite " "the only fallback is deleted: full"
+has "$scope" "derived=full" "the only fallback is deleted: derived full"; has "$scope" "every routing.test_map_fallback entry is deleted by the diff" "the only fallback is deleted: the reason"
+g gone-fallback --base main $D; refused "the only fallback is deleted, dev"; has "$err" "a routing.test_map_fallback that this diff does not delete" "the only fallback is deleted, dev: the refusal fits"
+cfg gone2 'c["routing"]["test_map_fallback"]=["spec/support/base.js","spec"]'; CFG=gone2
+g gone-fallback --base main $I; check "$rc:$(tr '\n' ' ' < .tmp/gate/tests-affected.log)" "0:ran[spec/a] ran[spec] " "one of two fallbacks is deleted: the other one runs, the deleted one is no selector"
+CFG=std
 
 # ---- every shipped example config, as it is (only the commands behind the {{placeholders}} are echoes): a host that copies it
 # must not be stopped by its own config
