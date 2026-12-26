@@ -71,12 +71,17 @@
     {
       "layer": "tests",
       "ref": "scripts/slice/tests/test-gate-scope.sh",
-      "note": "2026-12-26: committed red first, now 328 checks pass. 51 removals or changes of a rule (gate 28, route and schema 15, counting 8) each turn a case red; six survived the first round because their cases tested another guard, and were fixed."
+      "note": "2026-12-26: committed red first, now 352 checks pass. 51 removals or changes of a rule (gate 28, route and schema 15, counting 8) each turn a case red; six survived the first round because their cases tested another guard, and were fixed."
     },
     {
       "layer": "tests",
       "ref": "note:review-round-1",
       "note": "2026-12-26, independent review of PR #50 (Codex): REVISE, 5 P1 and 5 P2. The reproductions were committed as failing cases first, then fixed. 40 removals or changes of the new rules (gate 19, route 15, counting 6) each turn the case for that rule red; two were not caught at first because the fixture host had no fallback, and the fixture was fixed. Three more wrong passes were found and fixed on the way: two gates at once also shared the scope answer; a submodule that .gitmodules hides from git diff was not seen; a tree path such as 'x;true' ended an unquoted {tree} command and started another."
+    },
+    {
+      "layer": "tests",
+      "ref": "note:review-round-2",
+      "note": "2026-12-26, second review of PR #50 (Codex): REVISE, 1 P1, 2 P2, 2 P3. The reproductions were committed as failing cases first (73e0dd5), then fixed. Path table: 15 paths in 14 forms of a command, main's gate (50a11656da) measured by the same loop. Every form that worked on main works, all 210 cells get the real path, and no failing command passes (on main 50 cells did). 21 removals or changes of the new rules each turn the case for that rule red. Beside the committed tests, 1200 random nested commands with random paths under sh, dash and bash: no wrong path, no failing command passed."
     },
     {
       "layer": "cli",
