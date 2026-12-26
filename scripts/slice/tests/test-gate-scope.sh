@@ -257,9 +257,32 @@ a\b:--------------
 a*[b]{c,d}|true:PyyPyyPyyyPyy-
 $(touch PWNED)`touch PWNED`'";true #\:PPPPPPPPPPPPPP
 EOP
+# syntax in which it is easy to lose the quotes: the path arrives, or the gate says that it cannot tell; never a guess
+# (the bash 3.2 of macOS cannot read "$(case ...)" at all, so dash runs that one where it exists)
+python3 - "$T/cfg" "$(command -v dash || echo bash)" <<'PY'
+import json, sys
+RUNS = [("comment", "x=`true # it's`; P {tree}"), ("comment-end", "P {tree} # it's {tree}"), ("case", sys.argv[2] + """ -c 'x="$(case a in a) P {tree};; esac)" && printf %s "$x"'"""),
+        ("backtick", 'x="`P \\"{tree}\\"`" && printf %s "$x"'), ("trap", 'trap "P {tree} || exit 1" EXIT'), ("redirect", "bash 2>&1 -c 2>/dev/null 'P {tree}'"),
+        ("ansi-plain", "printf '' $'\\\\n'; P {tree}"), ("ansi", "printf '' $'it\\'s'; P {tree}"), ("slash", "P \\{tree}"), ("eval-joined", 'eval "P \\"" {tree} "\\""')]
+json.dump({"gate": {"commands": [{"name": f"{p}-{n}", "run": r.replace("P", f"{sys.argv[1]}/{p}")} for n, r in RUNS for p in ("see", "red")]
+                                + [{"name": "names-a-shell", "run": 'echo bash -c "{tree}"'}]}}, open(sys.argv[1] + "/syntax.json", "w"))
+PY
+for p in 'a;true' 'a b' 'a"b;true #'; do
+    git worktree add -q "$T/$p" code; out=$(bash "$HERE/gate.sh" --config "$T/cfg/syntax.json" "$T/$p" 2>&1)
+    check "$(printf '%s\n' "$out" | grep -c '^PASS red-')" 0 "syntax, path $p: no failing command passes"
+    for n in comment comment-end case backtick trap redirect ansi-plain; do
+        check "$(cat "$T/$p/.tmp/gate/see-$n.log")" "got[$T/$p]" "syntax, path $p: $n gets the path"; done
+    has "$out" "FAIL see-ansi 0s not run: the path has a character with a meaning to the shell, and the gate cannot tell how the shell reads it here (\$'...')" "syntax, path $p: \$'...' is refused"
+    has "$out" "FAIL see-slash 0s not run: the path has a character with a meaning to the shell, and the gate cannot tell how the shell reads it here (a backslash before it)" "syntax, path $p: a backslash before the placeholder is refused"
+    has "$out" "FAIL see-eval-joined 0s not run: the path has a character with a meaning to the shell, and the gate cannot tell how the shell reads it here (a quote or a bracket stays open)" "syntax, path $p: quotes over two arguments of eval are refused"
+    check "$(cat "$T/$p/.tmp/gate/names-a-shell.log")" "bash -c $T/$p" "syntax, path $p: a command that only names a shell gets the path"
+    git worktree remove --force "$T/$p"
+done
+git worktree add -q "$T/plain" code; out=$(bash "$HERE/gate.sh" --config "$T/cfg/syntax.json" "$T/plain" 2>&1); hasnt "$out" "not run" "syntax, ordinary path: nothing is refused"
+git worktree remove --force "$T/plain"
 cfg torn 'c["gate"]["commands"]=[{"name":"torn","run":"bash -c \"echo {tree} {tr\"ee}"}]'
 git worktree add -q "$T/a b" code; out=$(bash "$HERE/gate.sh" --config "$T/cfg/torn.json" "$T/a b" 2>&1); check "$?" 1 "a script with a placeholder in pieces: FAIL"
-has "$out" "FAIL torn 0s not run: the gate cannot tell how the shell reads a placeholder" "a script with a placeholder in pieces: says so"; git worktree remove --force "$T/a b"
+has "$out" "the gate cannot tell how the shell reads it here (a placeholder in pieces)" "a script with a placeholder in pieces: says so"; git worktree remove --force "$T/a b"
 # the reviewer's case, word for word
 cfg quoted 'c["gate"]["commands"]=[{"name":"here","run":"test -d \"{tree}\" && echo here"},{"name":"extra","run":"echo extra","full_only":True}]'
 git worktree add -q "$T/a(b)" code

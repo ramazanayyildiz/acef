@@ -26,8 +26,10 @@
 # Placeholders in "run": {{<key>}} (stack profile, expanded first), then {tree} (absolute tree path) and {port}
 # (GATE_PORT, required only if a command uses it). A path reaches the command as one piece of data, whatever is in it: it
 # is written with the quoting of the place it stands in (bare, "...", '...', $(...)), and once more when that place is the
-# script of "bash -c" or an argument of eval. An ordinary path is put in as plain text. Not covered: text that another
-# program hands to a shell (ssh, su -c, make, a pipe into sh); the path is plain text there. A line break in a path: FAIL.
+# script of "bash -c" or an argument of eval or trap. An ordinary path is put in as plain text, without a look at the
+# command. With another path, a command whose quoting the gate cannot follow (such as $'it\'s') is a FAIL "not run", never a
+# guess. Not covered: text that gets to a shell in another way (ssh, su -c, make, a variable, a pipe into sh); the path is
+# plain text there, as it always was. A line break in a path: FAIL.
 # Stack profile (stacks/<stack>/profile.json, "placeholders": {key: command}): --profile, else env SLICE_STACK_PROFILE,
 # else "stack_profile" in slice-method.json (relative to the config file's directory). A {{key}} that no profile
 # defines (or defines empty), a key that is not lower snake_case, malformed braces ({{{key}}}, unbalanced {{ or }}),
@@ -343,11 +345,13 @@ WRITE = {"": shlex.quote, "'": lambda v: v.replace("'", "'\\''"),
          "${": lambda v: '"' + WRITE['"'](v) + '"'}   # in "${x:-here}" a bare } or ' of the value would count
 def refuse(why):
     sys.stdout.buffer.write(os.fsencode(why)); sys.exit(1)
+def lost(what):
+    refuse(f"the path has a character with a meaning to the shell, and the gate cannot tell how the shell reads it here ({what})")
 def is_script(words):
-    """Is the next word of this command shell text again: the script of "bash -c", or an argument of eval?"""
+    """Is the next word of this command shell text again: the script of "bash -c", or an argument of eval or trap?"""
     command = [w for w in words if not re.fullmatch(r"\w+=.*|if|then|elif|else|while|until|do|time|command|!|\{", w)]
-    if command[:1] == ["eval"]:
-        return True
+    if command[:1] and command[0] in ("eval", "trap", "echo", "printf", "grep", "test", "["):
+        return command[0] in ("eval", "trap")   # the others only name a shell: echo bash -c ...
     for i, w in enumerate(words):
         if os.path.basename(w) in ("sh", "bash", "dash", "ash", "ksh", "zsh"):
             script, options = False, iter(words[i + 1:])
@@ -362,54 +366,68 @@ def is_script(words):
                     return True
     return False
 def scan(text):
-    """For each placeholder in a shell text: what it stands in (a key of WRITE each), innermost first."""
+    """For each placeholder in a shell text: what it stands in (a key of WRITE each), innermost first. What this does not
+    follow to the end is refused, never guessed."""
     holes, stack, i = [], [], 0
-    def push(end):   # a text of its own: the whole, (...), $(...), ${...} or `...`
-        stack.append({"end": end, "quote": "", "words": [], "word": None, "holes": []})
+    def push(end):   # a text of its own: the whole, (...), $(...) or ${...}
+        stack.append({"end": end, "quote": "", "words": [], "word": None, "holes": [], "case": 0, "target": False})
     def add(part):
         stack[-1]["word"] = (stack[-1]["word"] or "") + part
     def end_word():
         f = stack[-1]
-        if f["holes"] and is_script(f["words"]):
+        if (f["holes"] or "eval" in f["words"]) and f["word"] is not None and is_script(f["words"]):   # eval joins its arguments
             inner = scan(f["word"])
-            if len(inner) != len(f["holes"]):
-                refuse("the gate cannot tell how the shell reads a placeholder in this command")
+            if len(inner) != len(f["holes"]): lost("a placeholder in pieces")
             for hole, more in zip(f["holes"], inner):
                 holes[hole][:0] = more
         if f["word"] is not None:
-            f["words"].append(f["word"])
+            if not f["target"]: f["words"].append(f["word"])   # the target of a redirect is no word of the command
+            f["target"] = False; f["case"] += {"case": 1, "esac": -1}.get(f["word"], 0)
         f["word"], f["holes"] = None, []
     push("")
     while i < len(text):
         f, c, m = stack[-1], text[i], HOLE.match(text, i)
         quote = next(g["quote"] for g in reversed(stack) if g["quote"] or g["end"] != "}")   # ${...} keeps the quotes around it
         if m:
-            f["holes"].append(len(holes)); add(m.group())
-            holes.append(["${" if quote and not f["quote"] else quote] + ["`" for g in stack if g["end"] == "`"])
-            i = m.end(); continue
+            f["holes"].append(len(holes)); add(m.group()); i = m.end()
+            holes.append(["${" if quote and not f["quote"] else quote]); continue
         i += 1
         if quote == "'":
             if c == "'": f["quote"] = ""
             else: add(c)
-        elif c == "\\" and i < len(text) and not HOLE.match(text, i):
-            add(text[i] if not quote or text[i] in '$`"\\' else c + text[i]); i += 1
-        elif c == "`" and any(g["end"] == "`" for g in stack):
-            while stack[-1]["end"] != "`":
-                stack.pop()
-            end_word(); stack.pop()
-        elif c == "`": add(c); push("`")
+        elif c == "\\" and i < len(text):
+            if HOLE.match(text, i) and not quote: lost("a backslash before it")
+            if HOLE.match(text, i): add(c)
+            else: add(text[i] if not quote or text[i] in '$`"\\' else c + text[i]); i += 1
+        elif c == "`":   # read twice: its text without one level of backslashes is a shell text
+            end = i
+            while end < len(text) and text[end] != "`":
+                end += 2 if text[end] == "\\" else 1
+            inner = scan(re.sub(r'\\([$`"\\])' if quote else r"\\([$`\\])", r"\1", text[i:end]))
+            if end >= len(text) or len(inner) != len(HOLE.findall(text, i, end)): lost("`...`")
+            holes.extend(place + ["`"] for place in inner); add(c); i = end + 1
         elif c == "$" and text[i:i + 1] in ("(", "{"): add(c); push(")" if text[i] == "(" else "}"); i += 1
-        elif c == f["end"] and not f["quote"]: end_word(); stack.pop()
+        elif c == "$" and text[i:i + 1] == "'" and not quote and not re.match(r"'(?:[^'{]*[^'{\\])?'", text[i:]):
+            lost("$'...'")   # \' in it ends the quotes for one shell and not for another; $'\n' is the same for both
+        elif c == f["end"] and not f["quote"]:
+            end_word(); f["words"] = []
+            if f["case"] < 1: stack.pop()   # else it ends a pattern: case x in a) ...
         elif c == '"': f["quote"] = "" if f["quote"] else c; add("")
         elif quote: add(c)
         elif c == "'": f["quote"] = c; add("")
-        elif c in " \t<>": end_word()
+        elif c == "#" and f["word"] is None and f["end"] != "}":   # a comment
+            holes.extend([""] for _ in HOLE.findall(text, i)); break
+        elif c in " \t": end_word()
+        elif c in "&|" and (text[i - 2:i - 1] in ("<", ">") or text[i - 1:i + 1] == "&>"): end_word()   # >&, >|, &>
+        elif c in "<>":
+            if (f["word"] or "").isdigit(): f["word"] = None   # 2>
+            end_word(); f["target"] = True
         elif c in ";&|()" and f["end"] != "}":
             end_word(); f["words"] = []
             if c == "(": push(")")
         else: add(c)
-    while stack:
-        end_word(); stack.pop()
+    if len(stack) > 1 or stack[0]["quote"]: lost("a quote or a bracket stays open")
+    end_word()
     return holes
 # a command whose values are all plain is not even looked at: plain text replacement, as it always was
 odd = any(v and not PLAIN.fullmatch(v) for v in values.values())
