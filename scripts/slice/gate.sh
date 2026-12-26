@@ -24,8 +24,9 @@
 # Two gates in one tree at the same time write the same <name>.log: give each its own GATE_LOG_DIR.
 #
 # Placeholders in "run": {{<key>}} (stack profile, expanded first), then {tree} (absolute tree path) and {port}
-# (GATE_PORT, required only if a command uses it). A path is put in as it is, so write it in double quotes. A path with a
-# character that the shell reads as code there too ($ ` " \ or a control character) makes that command a FAIL.
+# (GATE_PORT, required only if a command uses it). A path is put in as it is. One with a character that has a meaning to
+# the shell ($ ` " ' \ ; & | < > ( ) * ? [ ] { } a control character, or # after a space) makes that command a FAIL,
+# quoted or not. A space is allowed; the command then needs the placeholder in double quotes.
 # Stack profile (stacks/<stack>/profile.json, "placeholders": {key: command}): --profile, else env SLICE_STACK_PROFILE,
 # else "stack_profile" in slice-method.json (relative to the config file's directory). A {{key}} that no profile
 # defines (or defines empty), a key that is not lower snake_case, malformed braces ({{{key}}}, unbalanced {{ or }}),
@@ -43,8 +44,8 @@
 # changes what decides the scope (slice config, stack profile, route.py, this gate) derives "full".
 #   --scope asks for another scope, --full means --scope full. Lighter than what is due is refused, at any stage and with
 #   any reason. Heavier, also --full at stage dev, needs --reason and is counted as more than what was due. Only the form
-#   of the reason is checked: two words of two or more letters, not counting text in <angle brackets>, on one line without
-#   control characters. What it says is not judged: "TODO TODO" passes.
+#   of the reason is checked: two words of two or more letters, not counting text in <angle brackets>, and no control
+#   character (line breaks become spaces). What it says is not judged: "TODO TODO" passes.
 #   No option may be given twice.
 #   A command runs in the scopes it names: "scopes": ["docs", "affected", "full"] (any of them). Without the key it runs in
 #   affected and full; "full_only": true means full, and cannot stand next to "scopes".
@@ -333,8 +334,8 @@ run, *values = sys.argv[1:]
 values = dict(zip(("tree", "port", "affected_tests_file"), values))
 def fill(m):
     v = values[m.group(1)]
-    if not v or re.search(r'[$`"\\\x00-\x1f\x7f]', v):
-        sys.exit(f"{m.group(0)} is {ascii(v)}; the shell would read a part of it as code, or it is empty")
+    if not v or re.search(r"""[$`"'\\;&|<>()*?\[\]{}\x00-\x1f\x7f]|\s#""", v):
+        sys.exit(f"{m.group(0)} is {ascii(v)}; a part of it has a meaning to the shell, or it is empty")
     return v
 sys.stdout.buffer.write(os.fsencode(re.sub(r"\{(tree|port|affected_tests_file)\}", fill, run)))
 PY

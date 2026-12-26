@@ -107,8 +107,8 @@ Leave `--base` and `--stage` out until the steps are done.
    At least one command needs `docs`, else a diff with only documents fails the gate. `{affected_tests_file}` is the path
    of a file with one selector per line. The names come from the diff: read the file line by line, as above, and never
    put its content on a command line with `$(cat …)`. The loop starts the test command once per selector; a runner that
-   reads a list file is faster. Write `"{tree}"` and `"{affected_tests_file}"` in double quotes: a path is put in as it
-   is, and one with `$`, a backtick, `"` or `\` makes the command a FAIL.
+   reads a list file is faster. Paths are put in as they are: one with a character that has a meaning to the shell
+   (`;`, `&`, `$`, a quote, a bracket) makes the command a FAIL. For a path with a space, write `"{tree}"` in double quotes.
 5. **Callers.** `--stage dev` for the developer, the reviewer, the clean-tree re-run and after the merge
    (`--base <merge>^1`); `--stage integration` on the final head before the merge. Commit first: a derived scope on a
    dirty tree is refused, also with `--allow-dirty`.
@@ -123,15 +123,18 @@ risk path really are documents adds a pattern that names their folder, for examp
 size count (`exclude_paths`, for example lock files) count here.
 
 A diff that changes the slice config, the stack profile, `route.py` or `gate.sh` is `full` at integration. So the change
-that sets this up runs the full suite once.
+that sets this up runs the full suite once. The scripts and the config still come from the changed tree then: a diff that
+turns the suite command into `true`, or takes the rule out of `gate.sh`, is not stopped. To measure such a change by the
+old rules, start the gate from a checkout of the merge target and give it that config:
+`<merge target checkout>/scripts/gate.sh --config <merge target checkout>/slice-method.json --base <merge target> --stage
+integration <tree>`.
 
 Two gates at the same time in one tree keep their scope and selectors apart, but they write the same
 `.tmp/gate/<name>.log`. The check for "zero tests ran" reads that log, so give each its own `GATE_LOG_DIR`, inside a
 folder that `.gitignore` covers or outside the tree.
 
 Not checked: whether the base, `--config` and `--profile` are the right ones (the base is printed and logged), and what a
-reason says: `TODO TODO` passes. A `full` scope runs the commands that the config of the tree gives it; a diff that takes
-the suite out of `gate.commands` is for the reviewer to see. A scope that is `full` only because the config cannot tell
+reason says: `TODO TODO` passes. A scope that is `full` only because the config cannot tell
 (no risk paths, no fallback) is due, so it is not counted as needless.
 
 ## Laravel profile

@@ -596,7 +596,7 @@ def render_scope(d):
         o += ["", f"**Tam kapsam ({d['reason']}).** Bütün dilim yeniden incelenir: `git diff {s7(d['base'])} "
               f"{s7(d['head'])}`, her K maddesi, sınıfın kontrol listesi, yeni/değişen her kuralda sınıfın mutasyonları "
               "(yalnız düzeltilen satırlarda değil). Aşağıdaki önceki bulgular ve düzeltme parçaları yine tek tek "
-              "kontrol edilir. Tam takım yine koşmaz: merge öncesi entegrasyon koşusu tek tam koşudur."]
+              "kontrol edilir. Tam takım yine koşmaz: gereken tek tam koşu merge öncesi entegrasyon koşusudur."]
         if d["hits"]:
             o.append("Düzeltmenin değdiği yol kuralları: " + "; ".join(
                 f"{k}: " + ", ".join(f"`{f}`" for f in v[:5]) for k, v in d["hits"].items()) + ".")

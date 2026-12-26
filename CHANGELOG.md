@@ -30,9 +30,9 @@ counted and stand in the weekly retro.
     changed, the tree has uncommitted changes, or the affected tests are unknown and a command needs them.
   - `gate.commands[].scopes` says where a command runs; without it, in `affected` and `full` as before. `{affected_tests_file}`
     is the path of a file with one selector per line, so a file name is never read as shell text. Each run has its own.
-  - Paths reach a command as plain text (they went through `sed` before, which also broke `{tree}` with `&` in the path). A
-    path that the shell would read as code makes that command a FAIL. **Changed for every host:** an option given twice is
-    now a usage error; before, the last one won.
+  - A path is put into a command as plain text (it went through `sed` before). A path with a character that has a meaning to
+    the shell makes that command a FAIL. **Changed for every host:** that FAIL, and an option given twice is now a usage
+    error; before, the last one won.
   - A `SCOPE …` line stands before the last line. The last line keeps its format.
   - Without `--base` the gate runs as before and prints that no scope was derived. `gate.require_scope: true` refuses that.
   - Each run adds one line to `<git common dir>/acef/gate-runs.jsonl`. A failed write warns and changes nothing.
@@ -45,8 +45,8 @@ counted and stand in the weekly retro.
 - **Rules:** `method/SLICE_LANE.md` point 3, "Test budget", steps 3 and 7; the gate calls in the slice, dev report and
   review templates. In the Test budget table "never" is now "not due", because a written reason allows a full run at
   every stage. Its numbers and the review classes did not change.
-- **Hosts:** a gate called without `--base` runs the same commands as before; only an option given twice and a path the
-  shell would read as code are refused now. The updated templates do pass `--base`; in a host that is not set up, such a
+- **Hosts:** a gate called without `--base` runs the same commands as before; only an option given twice and a path
+  with a character that has a meaning to the shell (`;`, `&`, `$`, quotes, brackets) are refused now. The updated templates do pass `--base`; in a host that is not set up, such a
   call stops when `route.py` is missing and fails a diff with only documents. What a host must add:
   `docs/slice-lane/adoption.md`, "Test scope from the diff". A host with hand copies re-copies `gate.sh` and `route.py`
   together. Both example configs show the setup, with `require_scope` on.
