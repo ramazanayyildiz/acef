@@ -35,7 +35,7 @@ backlog → dilim dosyası →  kendi worktree + port + DB   →   temiz ağaçt
 4. **Bağımsız inceleme** ayrı oturumda (`templates/review-brief.md` + `templates/review-checklist.md`). İddiaları doğrula, raporu değil. Uygulanabilir mutasyonlarda geliştiricinin mutasyonlarını yeniden uygula + kendi bir mutasyonun (HAFİF uygulanabilirliği aşağıda). Paket anahtarı değiştiyse hostlarda include taraması (checklist B1). Rapor: PASS | REVISE.
 5. **REVISE** → aynı izinli listede düzeltme → **hedefli yeniden inceleme aynı inceleyici oturumunda** (`templates/review-r2.md`): yalnız önceki bulgular + düzeltme diff'i. Bulguları yazan inceleyici bağlamı yerindeyken kontrol eder; geliştiricinin oturumu asla değil. Yalnız o oturum kaybolduysa (bağlam sınırı, çökme) yeni inceleyici oturumu önceki raporu + düzeltme diff'ini okur ve r2 başlığına yazar. **Tur sınırları (2026-10-25):** ikinci REVISE'dan sonra yama bırakılır; koordinatör karar verir: yeniden tasarla, böl, kapsamı daralt ya da sadeleştir. İnceleyicinin önerdiği düzeltme bir hipotezdir, şartname değil. 3. turdan itibaren yalnız para, veri, yetki ya da akışı bozan bulgu durdurur; gerisi backlog satırı olur.
 6. **Kapanış notu** (`templates/closing-note.md`): karar, commit'ler, süreler, REVISE turu, kaçan hata, açık "etiket adayı" yargısı, ertelenen backlog kimlikleri, temizlik. `scripts/metrics.py` bu alanları okur.
-7. **Merge**: `git merge --no-ff`. `main`'e yalnız sahibin sözüyle; sahibin yazılı izin verdiği iş dallarına (ör. `<proje>` için yazılı dal politikasındaki entegrasyon dalı) koordinatör PASS + yeşil postmerge sonrası beklemeden. Postmerge: `scripts/gate.sh`, `{{standards_check}}`, etkilenen testler, projenin kritik seti (`slice-method.json` → `critical_postmerge`). Tam takım yalnız ortak altyapı değişiminde ve faz/grup kapanışında.
+7. **Merge**: `git merge --no-ff`. `main`'e yalnız sahibin sözüyle; sahibin yazılı izin verdiği iş dallarına (ör. `<proje>` için yazılı dal politikasındaki entegrasyon dalı) koordinatör PASS + yeşil postmerge sonrası beklemeden. Postmerge: `scripts/gate.sh --base <merge>^1 --stage dev`, `{{standards_check}}`, etkilenen testler, projenin kritik seti (`slice-method.json` → `critical_postmerge`). Tam takım yalnız ortak altyapı değişiminde ve faz/grup kapanışında.
 8. **Faz/grup kapanışı**: keşif turu (`templates/exploration-tour.md`): farklı model ailesi, kullanıcı gibi, personalar × 1280/390 (hiçbir dilimi UI'a dokunmayan grupta, sınıf ne olursa olsun, tarayıcı gerekçeli uygulanmaz). Engelleyici bulgu açıkken grup kapanmaz.
 
 Kanıtın geçerliliği ve yeniden kullanımı için kanonik kural: [`method/SLICE_LANE.md` — Evidence validity and reuse](../../method/SLICE_LANE.md#evidence-validity-and-reuse). Komut/sonuç/log ve aday/taban/test/standart/ilgili ortam bağları tek kayıtta tutulur; aynı SHA veya aynı `range-diff` tek başına yeterli değildir. Değişim etkilenen kanıtı geçersizleştirir; etki sınırlanamıyorsa geniş koşu gerekir. İnceleyicinin bağımsız kararı, zorunlu hedefli kontroller, TAM tekrarları ve merge kapıları korunur. Özetler kanonik kanıt ve her zorunlu inceleyicinin kendi kararına atıf verir. Bu belge/şablon kuralıdır; runtime zorlaması yoktur.
@@ -105,7 +105,8 @@ schemas/
   stack-profile.schema.json      yığın profili: {{test_command}}, {{static_analysis}}, {{boundary_check}}, {{standards_check}}
   slice-interventions.schema.json  müdahale kaydı
 scripts/slice/                   çekirdek betikler (yığından bağımsız)
-  gate.sh                        slice-method.json komut listesini koşar; {{…}} yer tutucularını profilden açar
+  gate.sh                        slice-method.json komut listesini koşar; {{…}} yer tutucularını profilden açar;
+                                 --base/--stage ile test kapsamını yanındaki route.py'den, farktan alır
   standards-check.sh             standart ratchet motoru; kurallar yığın adaptöründen
   codex-review.sh                farklı model ailesiyle salt okunur inceleme çağrısı
   metrics.py                     dilim/inceleme/git geçmişinden ölçüm tablosu; profilin metrics bölümünü okur
@@ -125,8 +126,8 @@ ACEF=/path/to/acef; STACK=$ACEF/stacks/<yığın>
 cp -R $ACEF/templates/slice <app>/docs/slices/_templates
 cp $ACEF/docs/slice-lane/examples/slice-method.example.json <app>/slice-method.json   # {{project}}, yollar
 cp $STACK/profile.json <app>/scripts/stack-profile.json
-cp $ACEF/scripts/slice/{gate.sh,standards-check.sh,codex-review.sh,metrics.py} <app>/scripts/
-<app>/scripts/gate.sh <kendi worktree yolu>
+cp $ACEF/scripts/slice/{gate.sh,route.py,standards-check.sh,codex-review.sh,metrics.py} <app>/scripts/
+<app>/scripts/gate.sh --base <merge hedefi> --stage dev <kendi worktree yolu>
 python3 -I <app>/scripts/metrics.py <app>/docs/slices --backlog <app>/docs/backlog.md --profile <app>/scripts/stack-profile.json
 ```
 

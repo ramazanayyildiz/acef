@@ -1,0 +1,63 @@
+{
+  "capabilityId": "gate-test-scope",
+  "requestedIntent": "Owner decision 2026-12-26 (Ram, '42a'): the risk check names the test scope (only documents = no application tests, no risk = the affected tests, risk = the full suite); the gate reads it itself, refuses less and wants a written reason for more; a changed file without a map entry widens the scope; needless full runs are counted and show in the weekly retro.",
+  "status": "wired",
+  "requiredLayers": [
+    "docs",
+    "artifact",
+    "schema",
+    "cli",
+    "installer",
+    "tests"
+  ],
+  "implementedLayers": {
+    "docs": [
+      "method/SLICE_LANE.md",
+      "method/FEEDBACK_LOOP.md",
+      "docs/slice-lane/adoption.md",
+      "CHANGELOG.md"
+    ],
+    "artifact": [
+      "method/control-dosing.json",
+      "templates/slice/slice.md",
+      "templates/slice/dev-report.md",
+      "templates/slice/review-checklist.md",
+      "docs/slice-lane/examples/slice-method.example.json",
+      "stacks/laravel/examples/slice-method.example.json"
+    ],
+    "schema": [
+      "schemas/slice-method.schema.json",
+      "schemas/control-dosing-v2.schema.json"
+    ],
+    "cli": [
+      "scripts/slice/gate.sh",
+      "scripts/slice/route.py",
+      "scripts/detectors/full_runs.py",
+      "scripts/acef-retro"
+    ],
+    "installer": [
+      "scripts/install-acef-slice-kit"
+    ],
+    "tests": [
+      "scripts/slice/tests/test-gate-scope.sh",
+      "scripts/slice/tests/test-gate.sh",
+      "scripts/slice/tests/test-schema-types.sh",
+      "scripts/test-acef-slice-route",
+      "scripts/test-acef-detect",
+      "scripts/test-acef-retro"
+    ]
+  },
+  "limitations": [
+    "No host is covered yet. A host is covered once it has both scripts, risk paths, a test map, scopes on its commands and callers that pass --base; gate.require_scope makes a call without --base an error.",
+    "A command without scopes runs in affected and full. A host whose suite command has no scopes still runs the whole suite in an affected gate.",
+    "The base is the caller's word. A wrong base gives a wrong scope; it is printed and logged, not judged.",
+    "A reason is checked for its form only (two words, no placeholder), not for its content.",
+    "The run log is one file per clone on one machine. Gate runs on another machine, runs that never reached a verdict (exit 2, killed) and full suites started without the gate are not in it.",
+    "The full_runs detector counts a nightly or batch full run like any other when it was more than the diff asked for; a host raises the threshold for them.",
+    "The affected tests are as good as the host's test map: a wrong entry selects the wrong tests and nothing notices before the next full run.",
+    "An unmapped changed test file selects only itself; shared test helpers need a map entry.",
+    "review-r2.py check still warns on any gate summary line in a review report, also when the gate ran only the affected tests."
+  ],
+  "evidence": [],
+  "createdAt": "2026-12-26"
+}

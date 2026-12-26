@@ -70,7 +70,8 @@ until the owner asked, and a whole day could be lost. Detection runs **during th
 - **Detectors:** one small file each, core in `scripts/detectors/`, host-specific in `<host>/.acef/detectors/`. The
   header names the question, source, rule, default threshold, owner, scope (`acef`, `stack:<x>`, `host:<name>`) and
   kind (budget, ratio, age, trend, absence); `detect(ctx)` returns findings. Core: `stuck_agent`, `waiting_work`,
-  `machine`, `review_loop`, `forgotten_session`, `inactive_improvement`, `size_ratio`. Tests are not in this version.
+  `machine`, `review_loop`, `forgotten_session`, `inactive_improvement`, `size_ratio`, `evidence_ratio`, `full_runs`
+  (full test runs above the scope the diff asked for; reads the gate's run log of this machine's clone). Tests are not in this version.
 - **Host config:** `slice-method.json` → `detectors` (or `--config <json>`): `project` (the store's project name),
   `owners`, `working_hours` (default 09–18 Monday–Friday, local time), `ack_hours` (4), `overdue_polls` (2), `stale_ack_hours` (24), `sources`
   (where the host keeps run directories, reviews, developer reports, the merge queue, the slot event log, `main_ref`),

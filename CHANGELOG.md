@@ -1,5 +1,45 @@
 # ACEF Changelog
 
+## Unreleased — The gate takes its test scope from the diff (2026-12-26)
+
+Why: `method/SLICE_LANE.md` said that the test scope comes from the route and is not chosen per task, but that was only
+text. `gate.sh` took light or full from its caller and never read `route.py`. In both hosts that use this gate (JakoMeet,
+CursorPanel) the whole suite is an ordinary command, so the light gate ran everything, also for a change in documents only.
+Ram approved four things on 2026-12-26 ("42a"): the risk check names the test scope; the gate reads it itself, refuses
+less and wants a written reason for more; a changed file without a map entry widens the scope; needless full runs are
+counted and stand in the weekly retro.
+
+- **`scripts/slice/route.py`**: `check` also prints `test_scope` (`docs` | `affected` | `full`), `test_scope_reason`,
+  `affected_tests` and `unmapped`; its other fields and exit codes stay. New `route.py scope --base <ref> --stage
+  dev|integration` gives the gate the same answer without a declared route.
+  - Only documents → `docs`, no risk fact → `affected`, a risk fact → `full`. The scope is `full` too when an unmapped file
+    meets no `routing.test_map_fallback`, and when the host has no `routing.risk_paths`.
+  - The scope reads both sides of a moved file, counts files that `exclude_paths` leaves out of the size (lock files), does
+    not take a deleted test as a selector, and lets a `test_map` entry win for a changed test file (shared helpers).
+  - Changed files with a non-ASCII name now match the path rules in `check` too; git quotes such names, and a risk path
+    with one was missed before.
+- **`scripts/slice/gate.sh`**: `--base <ref> --stage dev|integration`, `--scope docs|affected|full`, `--reason "<text>"`.
+  - `dev` runs at most `affected`; `integration` runs the derived scope. Lighter is refused before any command runs. Heavier,
+    also `--full`, needs a reason of at least two words.
+  - It stops with exit 2, never with a lighter scope, when `route.py` is missing or fails, the base is unknown, nothing
+    changed, the tree has uncommitted changes, or the affected tests are unknown and a command needs them.
+  - `gate.commands[].scopes` says where a command runs; without it, in `affected` and `full` as before. `{affected_tests_file}`
+    is the path of a file with one selector per line, so a file name is never read as shell text.
+  - A `SCOPE …` line stands before the last line. The last line keeps its format.
+  - Without `--base` the gate runs as before and prints that no scope was derived. `gate.require_scope: true` refuses that.
+  - Each run adds one line to `<git common dir>/acef/gate-runs.jsonl`. A failed write warns and changes nothing.
+- **Counting:** the new detector `full_runs` opens one alert per host above 3 full runs in 7 days that were more than what
+  was due, with the reasons. `acef-retro` prints the count for each project, also below that number. Full runs without
+  `--base` are counted apart as unknown. Runs on another machine are not in the log.
+- **One table:** `sliceTestScope` in `method/control-dosing.json`, with the cost, the incident and the review date (23
+  January 2027). `scripts/test-acef-slice-route` fails when the copy in `route.py` differs.
+- **Rules:** `method/SLICE_LANE.md` point 3, "Test budget", steps 3 and 7; the gate calls in the slice, dev report and
+  review templates. The numbers of the Test budget table and the review classes did not change.
+- **Hosts:** an update changes no host by itself. What a host must add: `docs/slice-lane/adoption.md`, "Test scope from
+  the diff". A host with hand copies re-copies `gate.sh` and `route.py` together.
+- **Tests:** `scripts/slice/tests/test-gate-scope.sh` (new, red first), cases in `scripts/test-acef-slice-route`,
+  `scripts/test-acef-detect`, `scripts/test-acef-retro`, `test-schema-types.sh`.
+
 ## v3.0.0-beta.16 — 2026-12-23 (fake-green scanner)
 
 - **`scripts/slice/test-authenticity.py` reads every changed test file and stops warning about expected failures** (owner decision 5, Ram, 2026-12-23; ACEF-D-2026-12-23-04). It still only warns.

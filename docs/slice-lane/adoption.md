@@ -79,6 +79,44 @@ Until step 1 is done the slice gates run as before and `tour.py stage` answers F
 Not checked, so the coordinator answers for it: whether the date is true, whether the case list is complete, whether a
 browser was really used, whether the backlog id exists, and whether each tester had an own database.
 
+## Test scope from the diff (2026-12-26)
+
+The gate can ask `route.py` which tests the diff needs (`method/SLICE_LANE.md`, "Test budget"). Nothing changes in a host
+until it does the steps below; before that the gate runs as before and prints `SCOPE none derived`.
+
+1. **Scripts.** `gate.sh` and `route.py` of the same ACEF version, next to each other. A host with a hand copy re-copies
+   both. A wrapper that starts the gate, also on another machine, must pass `--base`, `--stage`, `--scope` and `--reason`
+   through, and the base commit must exist in the clone it runs on.
+2. **Risk paths** (`routing.risk_paths`, stack profile or `slice-method.json`). With none configured every code diff is
+   `full`, because the risk cannot be judged.
+3. **Test map** (`routing.test_map`, `routing.test_map_fallback`). Selectors are what the test command accepts, usually
+   file or folder paths. Map shared test helpers and fixtures too: an unmapped changed test file selects only itself.
+   The fallback is a wider set, for example the folder with the unit tests, not the whole suite.
+4. **Commands.** Give each entry in `gate.commands` its `scopes`. Without the key it runs in `affected` and `full`.
+
+   ```json
+   { "name": "tests", "run": "{{test_command}}", "scopes": ["full"] },
+   { "name": "tests-affected", "scopes": ["affected"],
+     "run": "while IFS= read -r t; do {{test_command}} \"$t\" </dev/null || exit 1; done < \"{affected_tests_file}\"" },
+   { "name": "standards", "run": "{{standards_check}}", "scopes": ["docs", "affected", "full"] }
+   ```
+
+   At least one command needs `docs`, else a diff with only documents fails the gate. `{affected_tests_file}` is the path
+   of a file with one selector per line. The names come from the diff: read the file line by line, as above, and never
+   put its content on a command line with `$(cat …)`. The loop starts the test command once per selector; a runner that
+   reads a list file is faster.
+5. **Callers.** `--stage dev` for the developer, the reviewer, the clean-tree re-run and after the merge
+   (`--base <merge>^1`); `--stage integration` on the final head before the merge. Commit first: a derived scope on a
+   dirty tree is refused, also with `--allow-dirty`.
+6. **Switch it on:** `"gate": { "require_scope": true }`. From then on a call without `--base` is a usage error (exit 2).
+   A nightly full run through this gate passes the commit of the last nightly as base, `--stage integration --scope full` and a
+   reason. It is counted like every other; raise `detectors.thresholds.full_runs.max_above` (3 in 7 days) by that number.
+
+What a document is comes from `routing.docs_paths` (default `docs/`, `.md`, `.txt`, `.rst`); dependency and build lists
+named `.txt` count as code. Files left out of the size count (`exclude_paths`, for example lock files) count here.
+
+Not checked: whether the base is the right one (it is printed and logged), and whether a reason is a good one.
+
 ## Laravel profile
 
 Reference adapter: `stacks/laravel/` (profile with PHPUnit, PHPStan, `check-module-boundaries.php`, Laravel standards

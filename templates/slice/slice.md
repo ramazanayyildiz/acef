@@ -80,7 +80,7 @@ Yığına özgü komutlar `{{…}}` yer tutucularıdır; `slice-method.json` →
 
 - Kırmızı-önce: `{{test_command}} <dilim seçicisi>` yalnız-test commit'inde → beklenen kırmızı
 - Dilim testi: `{{test_command}} <dilim seçicisi>`
-- Kapı: `scripts/gate.sh <kendi worktree yolu>`
+- Kapı: `scripts/gate.sh --base <merge hedefi> --stage dev <kendi worktree yolu>`
 - Standart: `{{standards_check}}` · Statik analiz: `{{static_analysis}}` · Sınır: `{{boundary_check}}`
 - Tarayıcı (varsa): `<APP_ORIGIN=http://127.0.0.1:<port> …>`
 - Yarış testleri (kilit/yarış yolu varsa): `<yarış testi seçicisi>` | yok (r2 brief'i `scripts/slice/review-r2.py` buradan okur)

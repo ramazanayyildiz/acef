@@ -77,7 +77,8 @@ decision, not a judgement call:
 3. **The route sets the ceremony.** Reviewer count, test scope (docs-only checks / affected tests and neighbours /
    full suite at checkpoints), required evidence files and documents are derived from the route through
    `method/control-dosing.json`, not chosen per task. A lighter route must reach the test runner too: a docs-only
-   closing never runs the application suite. **Evidence ceiling (R-7, 2026-11-08):** `sliceEvidence` there lists the
+   closing never runs the application suite. The gate does not take the test scope from its caller: it derives it from
+   the diff ("The gate takes its test scope from the diff" below). **Evidence ceiling (R-7, 2026-11-08):** `sliceEvidence` there lists the
    files each route needs and no others; a later review round writes only its `review-r<n>.md` and puts its re-runs and
    mutations in a `## Delta r<n>` section of it. `metrics.py` reports docs+evidence : code lines per merge (tests
    excluded); the `evidence_ratio` detector alerts above 3:1.
@@ -106,6 +107,23 @@ method, not a per-host habit:
   runs the set on its final head. Before, hosts ran a full suite per review round for this.
 - **Selection by script, not by judgement.** The affected tests come from a script that maps changed files to tests.
   An unmapped application file makes it fall back to a wider set ("run more", never "run less").
+- **The gate takes its test scope from the diff** (owner decision 2026-12-26; table: `sliceTestScope` in
+  `method/control-dosing.json`). `gate.sh --base <merge target> --stage dev|integration <tree>` asks the `route.py`
+  next to it: only documents changed → `docs` (no application test), no risk fact → `affected`, a risk fact → `full`.
+  - `--stage dev` runs at most `affected`: developer, reviewer, clean-tree re-run, and post-merge with
+    `--base <merge>^1`. `--stage integration` runs the derived scope: the run on the final head before the merge.
+  - A changed file without a `routing.test_map` entry adds `routing.test_map_fallback`. Without a fallback the scope is
+    `full`, and a `dev` gate that has to select tests stops (exit 2) and names the file.
+  - Less than what is due is refused. More (`--scope full`, or `--full`) needs `--reason "<text>"`: the one full suite
+    of a HAFİF batch and a nightly run through this gate give theirs. The gate checks that there is a reason, not that
+    it is a good one.
+  - Each run is logged in `<git common dir>/acef/gate-runs.jsonl`. The `full_runs` detector and the weekly retro count
+    the full runs above what was due, with their reasons. Runs on another machine are not in this file.
+  - The rule covers a host only after it sets it up (`docs/slice-lane/adoption.md`, "Test scope from the diff"). Without
+    `--base` the gate runs as before and prints that no scope was derived; `gate.require_scope: true` refuses that.
+  - Incident: the rule was text only, and in both hosts that use this gate the light gate ran the whole suite. Cost:
+    a few git calls and one Python start per gate, and a test map per host. Review date: 2027-01-23, with the counts of
+    the retro.
 - **Merge batch (TAM).** Several TAM PRs that have each passed review may land together:
   - one full suite runs on the **combined head**: current main plus every PR in the batch, merged in the intended order;
   - the PRs then merge back-to-back in that order, with nothing else merged in between;
@@ -198,7 +216,7 @@ backlog -> slice file -> own worktree + port + DB    ->  simplify pass (2b)     
    the dev report → expected → actual, run by the coordinator or reviewer independently of the developer. Record it
    once; later references follow "Evidence validity and reuse" below. `scripts/slice/gate.sh` treats tracked changes
    AND untracked files that
-   `.gitignore` does not cover as dirty (only its own log dir is exempt). It never reports PASS when no command ran or
+   `.gitignore` does not cover as dirty (only its own log dir is exempt). Pass `--base <merge target> --stage dev`. It never reports PASS when no command ran or
    when a command's output says zero tests ran (unless that command has `"allow_empty": true`), and a control field
    given as a string (`"false"`) is a usage error (exit 2).
 3b. **Slice tour** (owner decision 2026-11-05, after a Codex consult: adopt with changes). A goal-led browser tour of
@@ -309,7 +327,7 @@ backlog -> slice file -> own worktree + port + DB    ->  simplify pass (2b)     
 6. **Closing note** (`templates/slice/closing-note.md`): verdict, commits, durations, REVISE rounds, escaped defect,
    explicit tag-candidate judgement, tour (report or reviewer-confirmed exemption), deferred backlog IDs, cleanup. `scripts/slice/metrics.py` reads these fields.
 7. **Merge** with `git merge --no-ff`: into `main` only on the owner's word; into owner-approved work branches after
-   PASS and a green post-merge run. Post-merge: `gate.sh`, `{{standards_check}}`, affected tests, the project's
+   PASS and a green post-merge run. Post-merge: `gate.sh --base <merge>^1 --stage dev`, `{{standards_check}}`, affected tests, the project's
    critical set (`slice-method.json` → `critical_postmerge`). The full suite runs only for shared-infrastructure
    changes and at phase/group close. Before the integration branch goes to `main`, and before a release,
    `scripts/slice/tour.py stage <report.md>` must exit 0 (3c).
@@ -471,13 +489,15 @@ templates/slice/                     slice, dev-report, review-brief (+ TAM anne
                                      closing-note, invariants-skeleton, locks, module-CLAUDE, exploration-tour,
                                      user-goal-tour, user-profiles (host end-user profiles)
 scripts/slice/gate.sh                runs slice-method.json gate.commands, {{placeholders}} from the stack profile;
-                                     one summary line; exit 0/1/2/3
+                                     one summary line; exit 0/1/2/3; --base/--stage: test scope from the diff
+                                     (route.py), one line per run in <git common dir>/acef/gate-runs.jsonl
 scripts/slice/standards-check.sh     standards ratchet engine; rules from the stack adapter
 scripts/slice/codex-review.sh        read-only review call with a required model (other model family)
 scripts/slice/metrics.py             measurement table from slice/review files and git history (--profile)
 scripts/slice/route.py               route from intake facts ("card") and the diff check against the declared route
                                      ("check": ROUTE_UP stops, OVER_CEREMONY warns); path rules: stack profile "routing";
-                                     changed files -> affected tests ("routing.test_map", wider fallback when unmapped)
+                                     changed files -> affected tests ("routing.test_map", wider fallback when unmapped);
+                                     "scope": docs | affected | full for gate.sh, no declared route needed
 scripts/slice/review-r2.py           r2 brief from the r1 report, fix diff and slice ("brief": narrow by default, full
                                      only with a listed reason, SCOPE_UP stops); "check": scope/session lines of a
                                      round-2+ report (FAIL), full-suite run in a review round (WARN)
@@ -493,7 +513,7 @@ scripts/slice/ui-copy-hints.py       review hint: new visible strings with a pro
                                      explanatory lines; warns only, exit 0
 scripts/slice/selfcheck.sh           the lane's own gate: syntax, templates, core + adapter self-tests, metrics
                                      fixture, and a scan that the core names no stack or source project
-scripts/slice/tests/                 gate (incl. placeholders, zero tests), codex-review, standards-check (incl. regex errors),
+scripts/slice/tests/                 gate (incl. placeholders, zero tests), gate-scope (test scope), codex-review, standards-check (incl. regex errors),
                                      schema types, review-r2 (brief, SCOPE_UP, check), tour (check), stage-tour (stage),
                                      selfcheck self-tests + metrics fixture
 schemas/slice-method.schema.json     project declaration (slice-method.json, incl. "stack_profile")
@@ -549,7 +569,9 @@ inside the application; the independent reviewer is a **shard** (a fresh session
 continues that shard; the r2 brief and its scope check are **machinery** the coordinator runs (`review-r2.py`; a host
 can add `review-r2.py check` to its gate commands); so is the slice tour record check (`tour.py check`, before
 acceptance and at closeout; it checks structure, not genuine exploration) and the stage tour check (`tour.py stage`,
-before a promotion or release; a host makes it a hard stop by calling it in its own promotion step); the allowed-file list, the "never" list, and the closing note are
+before a promotion or release; a host makes it a hard stop by calling it in its own promotion step); the gate's test
+scope is machinery only where the host sets `gate.require_scope` and marks its commands, and its `--base` stays the
+caller's word (printed and logged); the allowed-file list, the "never" list, and the closing note are
 **documentation-only** until the planned closing-note gate exists. No ACEF hook or validator enforces this lane.
 
 ## Planned (v0.2) and open (v0.1.2)

@@ -31,7 +31,7 @@ Her koşu için tek kayıt: komut hücresinde `<kayıt-kimliği>`, gerçek hücr
 
 | Komut | Beklenen | Gerçek |
 |---|---|---|
-| `scripts/gate.sh <kendi worktree>` | `GATE PASS` | <son satır> |
+| `scripts/gate.sh --base <merge hedefi> --stage dev <kendi worktree>` | `GATE PASS` | <`SCOPE` satırı + son satır> |
 | `{{standards_check}}` (kendi worktree) | `STANDARDS PASS` | <son satır> |
 | `{{static_analysis}}` | <yeni bulgu yok> | <son satır> |
 | `{{boundary_check}}` | <yeni kenar yok> | <son satır> |
