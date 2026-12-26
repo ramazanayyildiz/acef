@@ -881,9 +881,10 @@ def read_jsonl(ctx, source: str, path: Path, since: dt.datetime = None) -> list:
     return rows
 
 
-def full_runs(ctx, days: int):
-    """Full test runs the gates logged in the last `days` (scripts/slice/gate.sh), or None when no gate ever wrote the
-    log: {full, above: [reason of each run whose due scope was lighter], unknown (no derived scope), path}."""
+def full_runs(ctx, lo: dt.datetime, hi: dt.datetime):
+    """Full test runs the gates logged in [lo, hi) (scripts/slice/gate.sh), or None when no gate ever wrote the log:
+    {full, above: [reason of each run whose due scope was lighter], unknown (no derived scope), path}. A run counts when
+    a command of the full scope started. A row with an unknown scope is a source error and is not counted."""
     configured = ctx.source("gate_runs", required=False)
     if configured:
         path = ctx.path(configured)
@@ -894,13 +895,23 @@ def full_runs(ctx, days: int):
     else:
         return None
     out = {"full": 0, "above": [], "unknown": 0, "path": str(path)}
-    for row in read_jsonl(ctx, "gate_runs", path, ctx.now - dt.timedelta(days=days)):
-        if row["_ts"] > ctx.now or field(ctx, "gate_runs", row, "scope") != "full":
+    scopes = ("docs", "affected", "full")
+    allowed = {"scope": (*scopes, "light"), "due": (*scopes, None), "full_started": (True, False)}   # null: no --base
+    for row in read_jsonl(ctx, "gate_runs", path, lo):
+        if row["_ts"] >= hi:
+            continue
+        # "missing" is no allowed value; the type is compared too, since 1 == True
+        wrong = [k for k, ok in allowed.items()
+                 if (type(row.get(k, "missing")), row.get(k, "missing")) not in [(type(v), v) for v in ok]]
+        if wrong:
+            ctx.mark_error("gate_runs", f"row at {row['ts']} has no valid {', '.join(wrong)}")
+            continue
+        if row["scope"] != "full" or not row["full_started"]:
             continue
         out["full"] += 1
-        if row.get("due") is None:
+        if row["due"] is None:
             out["unknown"] += 1
-        elif field(ctx, "gate_runs", row, "due") in ("docs", "affected"):
+        elif row["due"] != "full":
             out["above"].append(str(row.get("reason") or "no reason"))
     return out
 

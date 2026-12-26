@@ -145,7 +145,7 @@ def collect_host(ctx, lo, hi, days):
         out["notes"].append("no reviews source configured: REVISE rounds unknown")
     before = len(ctx.source_errors)
     try:
-        runs = lib.full_runs(ctx, days)
+        runs = lib.full_runs(ctx, lo, hi)
         out["notes"].append(f"full test runs: {lib.full_runs_text(runs)}" if runs else
                             "full test runs: unknown (no gate run log; the host's gate does not write one yet)")
     except lib.SourceError as exc:
