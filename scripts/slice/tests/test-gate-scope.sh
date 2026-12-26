@@ -232,7 +232,7 @@ git worktree add -q "$T/a&true" code; out=$(bash "$HERE/gate.sh" --config "$T/cf
 check "$?:$out" "2:" "a tree path with &: exit 2, no command ran"; has "$(cat "$T/err")" "the tree has an & in its path" "a tree path with &: says so"
 git worktree remove --force "$T/a&true"
 CFG=std; export GATE_LOG_DIR="$T/logs&true"; g code --base main $D; refused "a log folder with &"; has "$err" "the log folder has an & in its path" "a log folder with &: says so"
-unset GATE_LOG_DIR
+unset GATE_LOG_DIR; git checkout -q main
 # the reviewer's case, word for word (review round 2, P1)
 cfg quoted 'c["gate"]["commands"]=[{"name":"here","run":"test -d \"{tree}\" && echo here"},{"name":"extra","run":"echo extra","full_only":True}]'
 git worktree add -q "$T/a(b)" code
