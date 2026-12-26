@@ -58,6 +58,17 @@
     "An unmapped changed test file selects only itself; shared test helpers need a map entry.",
     "review-r2.py check still warns on any gate summary line in a review report, also when the gate ran only the affected tests."
   ],
-  "evidence": [],
+  "evidence": [
+    {
+      "layer": "tests",
+      "ref": "scripts/slice/tests/test-gate-scope.sh",
+      "note": "2026-12-26: committed red first, now 190 checks pass. 51 removals or changes of a rule (gate 28, route and schema 15, counting 8) each turn a case red; six survived the first round because their cases tested another guard, and were fixed."
+    },
+    {
+      "layer": "cli",
+      "ref": "note:host-trial",
+      "note": "2026-12-26, read-only on the two hosts' last merges. JakoMeet (16): all full today, 12 full and 4 affected with a fallback set. CursorPanel (40): 38 full and 2 docs today, 9 full, 29 affected and 2 docs with a fallback and two sample risk paths. With today's command lists (every command an echo) an affected gate still runs the whole suite and a docs gate fails, because no command has scopes."
+    }
+  ],
   "createdAt": "2026-12-26"
 }

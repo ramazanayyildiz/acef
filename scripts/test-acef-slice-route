@@ -343,6 +343,7 @@ assert.equal(sc.test_scope, "docs"); assert.deepEqual(sc.affected_tests, []); as
 sc = scopeOf("code");
 assert.equal(sc.test_scope, "affected"); assert.deepEqual(sc.affected_tests, ["spec/a"]); assert.deepEqual(sc.unmapped, []);
 assert.equal(sc.affected_known, true);
+assert.equal(sc.test_scope_reason, "no risk fact", "the reason claims nothing the diff does not show");
 sc = scopeOf("risk");
 assert.equal(sc.test_scope, "full"); assert.match(sc.test_scope_reason, /risk fact: money/); assert.equal(sc.stage_scope, "full");
 sc = scopeOf("risk", "dev");

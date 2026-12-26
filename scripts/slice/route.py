@@ -436,8 +436,8 @@ def test_scope(cfg, repo, base, head):
         elif not known:
             scope = "full"
             reason = f"{len(unmapped)} changed file(s) without a routing.test_map entry, no routing.test_map_fallback"
-        elif unmapped:
-            reason += f", {len(unmapped)} unmapped file(s) add routing.test_map_fallback"
+        else:   # decide() also says "reversible single surface"; nobody told the gate that
+            reason = "no risk fact" + (f", {len(unmapped)} unmapped file(s) add routing.test_map_fallback" if unmapped else "")
     return {"changed": len(files), "test_scope": scope, "test_scope_reason": reason, "affected_tests": tests,
             "affected_known": known, "unmapped": unmapped}
 
