@@ -26,6 +26,7 @@
       "additionalProperties": false,
       "properties": {
         "require_clean_tree": { "type": "boolean", "default": true, "description": "JSON boolean; dize \"false\" gate.sh'de çıkış 2." },
+        "require_scope": { "type": "boolean", "default": false, "description": "true: gate.sh --base ve --stage olmadan çıkış 2 verir; test kapsamı her koşuda farktan türetilir (method/SLICE_LANE.md, Test budget)." },
         "commands": {
           "type": "array",
           "minItems": 1,
@@ -35,8 +36,9 @@
             "additionalProperties": false,
             "properties": {
               "name": { "type": "string", "pattern": "^[a-z0-9][a-z0-9_-]*$" },
-              "run": { "type": "string", "description": "Ağaç kökünde `sh -c` ile çalışır. Önce {{anahtar}} yığın profilinden açılır (tanımsızsa kapı çıkış 2), sonra {tree} ve {port}." },
-              "full_only": { "type": "boolean", "default": false, "description": "Yalnız `gate.sh --full` ile koşar." },
+              "run": { "type": "string", "description": "Ağaç kökünde `sh -c` ile çalışır. Önce {{anahtar}} yığın profilinden açılır (tanımsızsa kapı çıkış 2), sonra {tree}, {port} ve {affected_tests_file}. Yol düz metin olarak konur, sonucu kabuk okur: \"{tree}\" biçiminde çift tırnak içinde yazın." },
+              "full_only": { "type": "boolean", "default": false, "description": "Yalnız full kapsamında (`gate.sh --full` ya da türetilen full) koşar; scopes ile birlikte yazılamaz." },
+              "scopes": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string", "enum": ["docs", "affected", "full"] }, "description": "Komutun koştuğu test kapsamları. Yoksa affected ve full. run içinde {affected_tests_file} (satır başına bir test seçicisi olan dosyanın yolu) varsa yalnız [\"affected\"] olabilir; tam takım için ayrı bir [\"full\"] komutu yazılır." },
               "allow_empty": { "type": "boolean", "default": false, "description": "Komut çıkış 0 verip çıktısı sıfır test koştuğunu söylese de (çekirdek kalıp + profil gate.zero_tests_patterns) PASS sayılır. Yoksa böyle bir koşu FAIL'dir. Dize \"true\"/\"false\" kabul edilmez: gate.sh çıkış 2." },
               "timeout_s": { "type": "integer", "minimum": 1 }
             }
@@ -106,7 +108,7 @@
         "risk_paths_mode": { "type": "string", "enum": ["extend", "replace"] },
         "test_map": {
           "type": "array",
-          "description": "Changed file -> affected tests (route.py affected_tests, used by review-r2.py). A selector may use the path regex groups (\\1, \\g<name>). A changed test file is its own test; a code file no entry matches is unmapped and adds test_map_fallback (run more, never less).",
+          "description": "Changed file -> affected tests (route.py affected_tests, used by review-r2.py and, for the test scope, by gate.sh, where an entry also wins for a changed test file: map shared helpers and fixtures). A selector may use the path regex groups (\\1, \\g<name>). A changed test file is its own test; a code file no entry matches is unmapped and adds test_map_fallback (run more, never less).",
           "items": {
             "type": "object",
             "required": ["paths", "tests"],

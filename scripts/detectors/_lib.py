@@ -881,6 +881,51 @@ def read_jsonl(ctx, source: str, path: Path, since: dt.datetime = None) -> list:
     return rows
 
 
+def full_runs(ctx, lo: dt.datetime, hi: dt.datetime):
+    """Full test runs the gates logged in [lo, hi) (scripts/slice/gate.sh), or None when no gate ever wrote the log:
+    {full, above: [reason of each run whose due scope was lighter], unknown (no derived scope), path}. A run counts when
+    a command of the full scope started. A row with an unknown scope is a source error and is not counted."""
+    configured = ctx.source("gate_runs", required=False)
+    if configured:
+        path = ctx.path(configured)
+    elif is_git_repo(ctx):
+        path = resolve(ctx.repo, git(ctx, "rev-parse", "--git-common-dir").strip()) / "acef" / "gate-runs.jsonl"
+        if not path.exists():
+            return None
+    else:
+        return None
+    out = {"full": 0, "above": [], "unknown": 0, "path": str(path)}
+    scopes = ("docs", "affected", "full")
+    allowed = {"scope": (*scopes, "light"), "due": (*scopes, None), "full_started": (True, False)}   # null: no --base
+    for row in read_jsonl(ctx, "gate_runs", path, lo):
+        if row["_ts"] >= hi:
+            continue
+        # "missing" is no allowed value; the type is compared too, since 1 == True
+        wrong = [k for k, ok in allowed.items()
+                 if (type(row.get(k, "missing")), row.get(k, "missing")) not in [(type(v), v) for v in ok]]
+        if wrong:
+            ctx.mark_error("gate_runs", f"row at {row['ts']} has no valid {', '.join(wrong)}")
+            continue
+        if row["scope"] != "full" or not row["full_started"]:
+            continue
+        out["full"] += 1
+        if row["due"] is None:
+            out["unknown"] += 1
+        elif row["due"] != "full":
+            out["above"].append(str(row.get("reason") or "no reason"))
+    return out
+
+
+def full_runs_text(runs: dict) -> str:
+    text = str(runs["full"])
+    if runs["above"]:
+        reasons = "; ".join(r[:80] for r in list(dict.fromkeys(runs["above"]))[-5:])
+        text += f", {len(runs['above'])} above the scope that was due ({reasons})"
+    if runs["unknown"]:
+        text += f", {runs['unknown']} without a derived scope (unknown)"
+    return text
+
+
 def field(ctx, source: str, row: dict, key: str, kind=str):
     """A required field of a log row, or None after recording it as unknown (never a default such as 0 or "")."""
     value = row.get(key)

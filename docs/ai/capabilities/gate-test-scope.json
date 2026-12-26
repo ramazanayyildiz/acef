@@ -1,0 +1,98 @@
+{
+  "capabilityId": "gate-test-scope",
+  "requestedIntent": "Owner decision 2026-12-26 (Ram, '42a'): the risk check names the test scope (only documents = no application tests, no risk = the affected tests, risk = the full suite); the gate reads it itself, refuses less and wants a written reason for more; a changed file without a map entry widens the scope; needless full runs are counted and show in the weekly retro.",
+  "status": "wired",
+  "requiredLayers": [
+    "docs",
+    "artifact",
+    "schema",
+    "cli",
+    "installer",
+    "tests"
+  ],
+  "implementedLayers": {
+    "docs": [
+      "method/SLICE_LANE.md",
+      "method/FEEDBACK_LOOP.md",
+      "docs/slice-lane/adoption.md",
+      "CHANGELOG.md"
+    ],
+    "artifact": [
+      "method/control-dosing.json",
+      "templates/slice/slice.md",
+      "templates/slice/dev-report.md",
+      "templates/slice/review-checklist.md",
+      "docs/slice-lane/examples/slice-method.example.json",
+      "stacks/laravel/examples/slice-method.example.json"
+    ],
+    "schema": [
+      "schemas/slice-method.schema.json",
+      "schemas/control-dosing-v2.schema.json"
+    ],
+    "cli": [
+      "scripts/slice/gate.sh",
+      "scripts/slice/route.py",
+      "scripts/detectors/full_runs.py",
+      "scripts/acef-retro"
+    ],
+    "installer": [
+      "scripts/install-acef-slice-kit"
+    ],
+    "tests": [
+      "scripts/slice/tests/test-gate-scope.sh",
+      "scripts/slice/tests/test-gate.sh",
+      "scripts/slice/tests/test-schema-types.sh",
+      "scripts/test-acef-slice-route",
+      "scripts/test-acef-detect",
+      "scripts/test-acef-retro"
+    ]
+  },
+  "limitations": [
+    "The updated templates pass --base. In a host that is not set up, that call exits 2 without route.py and fails a docs-only diff; a call without --base runs the same commands as before, except that an '&' in the path of the tree or the log folder is refused.",
+    "No host is covered yet. A host is covered once it has both scripts, risk paths, a test map, scopes on its commands and callers that pass --base; gate.require_scope makes a call without --base an error.",
+    "A command without scopes runs in affected and full. A host whose suite command has no scopes still runs the whole suite in an affected gate.",
+    "A scope that is full only because the config cannot tell (no risk paths, an unmapped file without a fallback) counts as due, not as needless: 38 of CursorPanel's last 40 merges today. Only the total number of full runs shows them.",
+    "The base, --config and --profile are the caller's word. A wrong one gives a wrong scope; the base is printed and logged, not judged.",
+    "A reason is checked for its form only: two words of two or more letters, not counting text in <angle brackets>, and no control character. What it says is not checked: 'TODO TODO' and 'no reason' pass, and the retro shows them.",
+    "A full run at stage dev is possible with a written reason (owner decision); it is counted as more than what was due, not prevented.",
+    "A host that starts the gate from the changed tree takes the scripts and gate.commands from it. A diff that turns the suite command into 'true', or takes the rule out of gate.sh, derives 'full' at best and passes without a suite. That was so before this change too. A gate started from a checkout of the merge target, with its config, runs the target's list of commands (tested), on three conditions: the target already knows scoped calls (an older gate.sh exits 2; use its own full gate), SLICE_STACK_PROFILE is cleared or --profile names the target's profile, and it protects the list only, not the scripts that a command runs inside the changed tree. Nothing makes a host do that.",
+    "full_started counts a command that runs only in 'full'. A host whose suite has no scopes, next to another command that is full-only, is undercounted when that other command is skipped.",
+    "Two gates at once in one tree write the same <name>.log in the default log folder, and the check for zero tests reads it. A gate that runs beside another one needs its own GATE_LOG_DIR.",
+    "A deleted or moved test file without a map entry widens the scope like any unmapped file.",
+    "A deleted selector is recognised when a map entry or the fallback is exactly the path of a deleted file. One that names a folder which the diff empties, or a deleted file with something behind it (file::case), stays in the list; what happens then depends on the host's runner.",
+    "Placeholders are filled in as plain text and the shell reads the result. A tree path or log folder with a character that has a meaning to the shell is not protected: without quotes, a tree path such as 'a;true' can turn a failing command into a PASS, as before this change. Only an '&' in one of the two paths is refused (exit 2), also when no command uses the path. Hosts write \"{tree}\" in double quotes and keep such characters out of the names of worktrees and log folders.",
+    "The run log is one file per clone on one machine. Gate runs on another machine, runs that never reached a verdict (exit 2, killed) and full suites started without the gate are not in it.",
+    "The full_runs detector counts a nightly or batch full run like any other when it was more than the diff asked for; a host raises the threshold for them.",
+    "The affected tests are as good as the host's test map: a wrong entry selects the wrong tests and nothing notices before the next full run.",
+    "An unmapped changed test file selects only itself; shared test helpers need a map entry.",
+    "review-r2.py check still warns on any gate summary line in a review report, also when the gate ran only the affected tests."
+  ],
+  "evidence": [
+    {
+      "layer": "tests",
+      "ref": "scripts/slice/tests/test-gate-scope.sh",
+      "note": "2026-12-26: committed red first, now 351 checks pass. 51 removals or changes of a rule (gate 28, route and schema 15, counting 8) each turn a case red; six survived the first round because their cases tested another guard, and were fixed."
+    },
+    {
+      "layer": "tests",
+      "ref": "note:review-round-1",
+      "note": "2026-12-26, independent review of PR #50 (Codex): REVISE, 5 P1 and 5 P2. The reproductions were committed as failing cases first, then fixed. 40 removals or changes of the new rules (gate 19, route 15, counting 6) each turn the case for that rule red; two were not caught at first because the fixture host had no fallback, and the fixture was fixed. Three more wrong passes were found and fixed on the way: two gates at once also shared the scope answer; a submodule that .gitmodules hides from git diff was not seen; a tree path such as 'x;true' ended an unquoted {tree} command and started another. The last one is open again since round 3, by the coordinator's ruling."
+    },
+    {
+      "layer": "tests",
+      "ref": "note:review-round-2",
+      "note": "2026-12-26, second review of PR #50 (Codex): REVISE, 1 P1, 2 P2, 2 P3. The reproductions were committed as failing cases first (73e0dd5), then fixed. 35 removals or changes of the new rules each turned the case for that rule red; one was not caught at first and its case was changed. A part of them tested the reader of shell quoting that round 3 took out."
+    },
+    {
+      "layer": "tests",
+      "ref": "note:review-round-3",
+      "note": "2026-12-26, coordinator's ruling on PR #50: the reader of shell quoting in gate.sh is out (about 100 lines), placeholders are plain text. Path table: 9 paths, bare and in double quotes, main's gate (50a11656da) measured by the same loop. Every form that worked on main works; in double quotes the 7 without an '&' arrive, and the 2 with one are refused (exit 2). Bare, 'a;true' passes a failing command as on main. Seven removals or changes (the refusal of '&' in the tree path and in the log folder, a failed replacement ignored, an empty command run, a special character in the folder or in the file name of the selector list, sed put back) each turn the case for that rule red."
+    },
+    {
+      "layer": "cli",
+      "ref": "note:host-trial",
+      "note": "2026-12-26, read-only on the two hosts' last merges. JakoMeet (16): all full today, 12 full and 4 affected with a fallback set. CursorPanel (40): 38 full and 2 docs today, 9 full, 29 affected and 2 docs with a fallback and two sample risk paths. With today's command lists (every command an echo) an affected gate still runs the whole suite and a docs gate fails, because no command has scopes."
+    }
+  ],
+  "createdAt": "2026-12-26"
+}

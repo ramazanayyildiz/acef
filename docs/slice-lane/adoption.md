@@ -79,6 +79,75 @@ Until step 1 is done the slice gates run as before and `tour.py stage` answers F
 Not checked, so the coordinator answers for it: whether the date is true, whether the case list is complete, whether a
 browser was really used, whether the backlog id exists, and whether each tester had an own database.
 
+## Test scope from the diff (2026-12-26)
+
+The gate can ask `route.py` which tests the diff needs (`method/SLICE_LANE.md`, "Test budget"). A gate called without
+`--base` runs as before and prints `SCOPE none derived`. The updated templates do pass `--base`: in a host that has not
+done the steps below, such a call stops (exit 2) when `route.py` is missing and fails a diff with only documents (step 4).
+Leave `--base` and `--stage` out until the steps are done.
+
+1. **Scripts.** `gate.sh` and `route.py` of the same ACEF version, next to each other. A host with a hand copy re-copies
+   both. A wrapper that starts the gate, also on another machine, must pass `--base`, `--stage`, `--scope` and `--reason`
+   through, and the base commit must exist in the clone it runs on.
+2. **Risk paths** (`routing.risk_paths`, stack profile or `slice-method.json`). With none configured every code diff is
+   `full`, because the risk cannot be judged.
+3. **Test map** (`routing.test_map`, `routing.test_map_fallback`). Selectors are what the test command accepts, usually
+   file or folder paths. Map shared test helpers and fixtures too: an unmapped changed test file selects only itself.
+   A deleted file needs an entry like any other; without one it adds the fallback. The fallback is a wider set, for
+   example the folder with the unit tests, not the whole suite. A fallback file that the diff deletes does not count. Without a fallback a deleted test file means `full`.
+4. **Commands.** Give each entry in `gate.commands` its `scopes`. Without the key it runs in `affected` and `full`.
+
+   ```json
+   { "name": "tests", "run": "{{test_command}}", "scopes": ["full"] },
+   { "name": "tests-affected", "scopes": ["affected"],
+     "run": "while IFS= read -r t; do {{test_command}} \"$t\" </dev/null || exit 1; done < \"{affected_tests_file}\"" },
+   { "name": "standards", "run": "{{standards_check}}", "scopes": ["docs", "affected", "full"] }
+   ```
+
+   At least one command needs `docs`, else a diff with only documents fails the gate. `{affected_tests_file}` is the path
+   of a file with one selector per line. The names come from the diff: read the file line by line, as above, and never
+   put its content on a command line with `$(cat …)`. The loop starts the test command once per selector; a runner that
+   reads a list file is faster. Paths are filled in as plain text and the shell reads the result:
+   write `"{tree}"` in double quotes, and keep characters with a meaning to the shell (`;`, `|`, `$`, a quote, a
+   backslash) out of the names of worktrees and log folders. Without quotes, a tree path such as `a;true` can turn a
+   failing command into a PASS. An `&` in either path is refused (exit 2).
+5. **Callers.** `--stage dev` for the developer, the reviewer, the clean-tree re-run and after the merge
+   (`--base <merge>^1`); `--stage integration` on the final head before the merge. Commit first: a derived scope on a
+   dirty tree is refused, also with `--allow-dirty`.
+6. **Switch it on:** `"gate": { "require_scope": true }`. From then on a call without `--base` is a usage error (exit 2).
+   A nightly full run through this gate passes the commit of the last nightly as base, `--stage integration --scope full` and a
+   reason. It is counted like every other; raise `detectors.thresholds.full_runs.max_above` (3 in 7 days) by that number.
+
+What a document is comes from `routing.docs_paths` (default `docs/`, `.md`, `.txt`). These count as code all the same:
+dependency and build lists named `.txt`, submodule entries, and a file on a risk path that only its name or ending makes a
+document, outside a documents folder (`src/pay/rates.txt`). An `.md` file stays a document. A host whose text files on a
+risk path really are documents adds a pattern that names their folder, for example `^src/pay/notes/`. Files left out of the
+size count (`exclude_paths`, for example lock files) count here.
+
+A diff that changes the slice config, the stack profile, `route.py` or `gate.sh` is `full` at integration. So the change
+that sets this up runs the full suite once. The scripts and the config still come from the changed tree then: a diff that
+turns the suite command into `true`, or takes the rule out of `gate.sh`, is not stopped. To measure such a change by the
+old rules, start the gate from a checkout of the merge target (`<mt>`) and give it that config:
+
+```bash
+env -u SLICE_STACK_PROFILE <mt>/scripts/gate.sh --config <mt>/slice-method.json --base <merge target> --stage integration <tree>
+```
+
+- **The merge target must already know scoped calls.** An older `gate.sh` refuses `--base` with exit 2. Then run its own full
+  gate: `env -u SLICE_STACK_PROFILE <mt>/scripts/gate.sh --full --config <mt>/slice-method.json <tree>`.
+- **Clear `SLICE_STACK_PROFILE`, as above, or pin the profile** with `--profile <mt>/<profile>`. The variable wins over the
+  profile that the config names, and a profile from the changed tree can turn the test command into `true`.
+- **This protects the list of commands, not what they run.** A command such as `sh run.sh` still runs the `run.sh` of the
+  changed tree. A reviewer reads changes to such scripts.
+
+Two gates at the same time in one tree keep their scope and selectors apart, but they write the same
+`.tmp/gate/<name>.log`. The check for "zero tests ran" reads that log, so give each its own `GATE_LOG_DIR`, inside a
+folder that `.gitignore` covers or outside the tree.
+
+Not checked: whether the base, `--config` and `--profile` are the right ones (the base is printed and logged), and what a
+reason says: `TODO TODO` passes. A scope that is `full` only because the config cannot tell
+(no risk paths, no fallback) is due, so it is not counted as needless.
+
 ## Laravel profile
 
 Reference adapter: `stacks/laravel/` (profile with PHPUnit, PHPStan, `check-module-boundaries.php`, Laravel standards

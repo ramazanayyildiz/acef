@@ -1,5 +1,68 @@
 # ACEF Changelog
 
+## Unreleased — The gate takes its test scope from the diff (2026-12-26)
+
+Why: `method/SLICE_LANE.md` said that the test scope comes from the route and is not chosen per task, but that was only
+text. `gate.sh` took light or full from its caller and never read `route.py`. In both hosts that use this gate (JakoMeet,
+CursorPanel) the whole suite is an ordinary command, so the light gate ran everything, also for a change in documents only.
+Ram approved four things on 2026-12-26 ("42a"): the risk check names the test scope; the gate reads it itself, refuses
+less and wants a written reason for more; a changed file without a map entry widens the scope; needless full runs are
+counted and stand in the weekly retro.
+
+- **`scripts/slice/route.py`**: `check` also prints `test_scope` (`docs` | `affected` | `full`), `test_scope_reason`,
+  `affected_tests` and `unmapped`; its other fields and exit codes stay. New `route.py scope --base <ref> --stage
+  dev|integration` gives the gate the same answer without a declared route.
+  - Only documents → `docs`, no risk fact → `affected`, a risk fact → `full`. The scope is `full` too when an unmapped file
+    meets no `routing.test_map_fallback`, and when the host has no `routing.risk_paths`.
+  - A diff that changes what decides the scope is `full` too: the slice config, the stack profile, `route.py`, `gate.sh`.
+  - The scope reads both sides of a moved file, counts files that `exclude_paths` leaves out of the size (lock files), and
+    lets a `test_map` entry win for a changed test file (shared helpers). A deleted file keeps its map entry and the
+    fallback, but is never a selector itself, also when the fallback names it. When the diff deletes every entry of the
+    fallback, an unmapped file means `full`.
+  - A submodule entry is no document, and neither is a file on a risk path that only its name or ending makes a document
+    outside a documents folder (`src/pay/rates.txt`). An `.md` file stays one. The route of `check` does not change.
+  - Changed files with a non-ASCII name now match the path rules in `check` too; git quotes such names, and a risk path
+    with one was missed before.
+- **`scripts/slice/gate.sh`**: `--base <ref> --stage dev|integration`, `--scope docs|affected|full`, `--reason "<text>"`.
+  - `dev` owes at most `affected`; `integration` owes the derived scope. Lighter is refused before any command runs. Heavier,
+    also `--full` at `dev`, needs a written reason and is counted. Only the form of the reason is checked: two words of two
+    or more letters, not counting text in `<…>`; `TODO TODO` passes.
+  - It stops with exit 2, never with a lighter scope, when `route.py` is missing or fails, the base is unknown, nothing
+    changed, the tree has uncommitted changes, or the affected tests are unknown and a command needs them.
+  - `gate.commands[].scopes` says where a command runs; without it, in `affected` and `full` as before. `{affected_tests_file}`
+    is the path of a file with one selector per line, so a file name is never read as shell text. Each run has its own.
+  - `{tree}`, `{port}` and `{affected_tests_file}` are filled in as plain text, without `sed`. Before, a `#` in the tree path
+    meant that no command ran and the gate passed; `&` and `\` came out as something else. If filling in fails or leaves no
+    command, that command is a FAIL `not run`. The shell still reads the result: without quotes, a tree path such as `a;true`
+    can turn a failing command into a PASS, as before. A reader of shell quoting inside the gate was tried and taken out again
+    (coordinator's ruling, 2026-12-26): too much upkeep for names we do not use.
+  - A tree or log folder with an `&` in its path is refused (exit 2) before any command runs. `sed` made another path of it, so
+    `{tree}` never worked there. As plain text and without quotes, `a&true` would turn a failing command into a PASS.
+  - A command counts as started once its log is open and the tree can be entered. One that gets no further is a FAIL `not
+    run`, and the gate no longer prints an older log as if it were this run's.
+  - **Changed for every host:** the three points above, and an option given twice is now a usage error; before, the last one
+    won.
+  - A `SCOPE …` line stands before the last line. The last line keeps its format.
+  - Without `--base` the gate runs as before and prints that no scope was derived. `gate.require_scope: true` refuses that.
+  - Each run adds one line to `<git common dir>/acef/gate-runs.jsonl`. A failed write warns and changes nothing.
+- **Counting:** the new detector `full_runs` opens one alert per host above 3 full runs in 7 days that were more than what
+  was due, with the reasons. `acef-retro` prints the count for each project and its own week, also below that number. A run
+  counts when a command that runs only in `full` started. Full runs without `--base` are counted apart as unknown. A row
+  with an unknown scope is a source error and resolves no alert. Runs on another machine are not in the log.
+- **One table:** `sliceTestScope` in `method/control-dosing.json`, with the cost, the incident and the review date (23
+  January 2027). `scripts/test-acef-slice-route` fails when the copy in `route.py` differs.
+- **Rules:** `method/SLICE_LANE.md` point 3, "Test budget", steps 3 and 7; the gate calls in the slice, dev report and
+  review templates. In the Test budget table "never" is now "not due", because a written reason allows a full run at
+  every stage. Its numbers and the review classes did not change.
+- **Hosts:** a gate called without `--base` runs the same commands as before; only an option given twice and
+  an `&` in the path of the tree or the log folder are refused now. The updated templates do pass `--base`; in a host that is
+  not set up, such a call stops when `route.py` is missing and fails a diff with only documents. What a host must add:
+  `docs/slice-lane/adoption.md`, "Test scope from the diff". A host with hand copies re-copies `gate.sh` and `route.py`
+  together. Both example configs show the setup, with `require_scope` on.
+- **Laravel profile:** `standards_check` writes `"{tree}"` in quotes. A host with a copy of the profile changes its own.
+- **Tests:** `scripts/slice/tests/test-gate-scope.sh` (new, red first), cases in `scripts/test-acef-slice-route`,
+  `scripts/test-acef-detect`, `scripts/test-acef-retro`, `test-schema-types.sh`.
+
 ## v3.0.0-beta.16 — 2026-12-23 (fake-green scanner)
 
 - **`scripts/slice/test-authenticity.py` reads every changed test file and stops warning about expected failures** (owner decision 5, Ram, 2026-12-23; ACEF-D-2026-12-23-04). It still only warns.

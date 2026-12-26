@@ -289,4 +289,167 @@ r = py(["card", shippedFile], tmp);
 assert.equal(r.status, 2, "the template's own placeholder flag is not filled");
 assert.match(r.stderr, /not filled/);
 
+// Test scope from the diff (owner decision 2026-12-26): docs | affected | full, the same answer in "check" and "scope"
+const sr = path.join(tmp, "scope-repo");
+fs.mkdirSync(sr);
+git(sr, "init", "-q", "-b", "main"); git(sr, "config", "user.email", "t@t"); git(sr, "config", "user.name", "t");
+const put = (rel, text) => { fs.mkdirSync(path.dirname(path.join(sr, rel)), { recursive: true }); fs.writeFileSync(path.join(sr, rel), text); };
+const long = (tag) => Array.from({ length: 30 }, (_, i) => `${tag} ${i}`).join("\n") + "\n";
+put(".gitmodules", '[submodule "docs/hid"]\n\tpath = docs/hid\n\turl = x\n\tignore = all\n');
+put("spec/support/base.js", "x\n"); put("README.md", "x\n"); put("src/a/moved.js", long("a")); put("src/pay/rate.js", long("p")); put("spec/a/gone.js", long("s"));
+git(sr, "add", "-A"); git(sr, "commit", "-qm", "base");
+const on = (name, change) => {
+  git(sr, "checkout", "-q", "-b", name, "main"); change();
+  git(sr, "add", "-A"); git(sr, "commit", "-qm", name); git(sr, "checkout", "-q", "main");
+};
+const mv = (a, b) => { fs.mkdirSync(path.dirname(path.join(sr, b)), { recursive: true }); fs.renameSync(path.join(sr, a), path.join(sr, b)); };
+on("docs", () => { put("docs/a.md", "x\n"); put("README.md", "y\n"); });
+on("code", () => { put("src/a/x.js", "x\n"); put("docs/a.md", "x\n"); });
+on("risk", () => put("src/pay/x.js", "x\n"));
+on("unmapped", () => { put("lib/x.js", "x\n"); put("src/a/x.js", "x\n"); });
+on("lock", () => put("deps.lock", "x\n"));
+on("lock-and-code", () => { put("deps.lock", "x\n"); put("src/a/x.js", "x\n"); });
+on("list", () => put("requirements-dev.txt", "x\n"));
+on("to-docs", () => mv("src/a/moved.js", "docs/moved.js"));
+on("from-risk", () => mv("src/pay/rate.js", "src/a/rate.js"));
+on("gone-test", () => fs.rmSync(path.join(sr, "spec/a/gone.js")));
+on("gone-test-and-code", () => { fs.rmSync(path.join(sr, "spec/a/gone.js")); put("src/a/x.js", "x\n"); });
+on("own-test", () => put("spec/a b;$(x)'\"\u00fc.js", "x\n"));
+on("helper", () => put("spec/support/base.js", "y\n"));
+on("risk-name", () => put("src/pay/\u00fccret.js", "x\n"));
+on("newline", () => put("spec/a\nb.js", "x\n"));
+// review round 1 of PR #50: a deleted helper next to code; documents that hide risk; the config in its own diff
+on("gone-helper-and-code", () => { fs.rmSync(path.join(sr, "spec/support/base.js")); put("src/a/x.js", "x\n"); });
+on("pay-txt", () => put("src/pay/config.txt", "x\n"));
+on("pay-md", () => { put("src/pay/README.md", "x\n"); put("PAYMENTS.md", "x\n"); });
+on("pay-txt-in-docs", () => put("docs/pay/rates.txt", "x\n"));
+on("plain-txt", () => put("src/a/notes.txt", "x\n"));
+const gitlink = (rel) => { fs.mkdirSync(path.join(sr, rel), { recursive: true });
+  git(sr, "update-index", "--add", "--cacheinfo", `160000,${cp.execFileSync("git", ["-C", sr, "rev-parse", "main"], { encoding: "utf8" }).trim()},${rel}`); };
+on("submodule", () => gitlink("docs/mod"));
+on("hidden-submodule", () => { gitlink("docs/hid"); put("README.md", "y\n"); });
+on("own-config", () => { put("src/a/x.js", "x\n"); put("slice-method.json", JSON.stringify({ stack_profile: "conf/p.json",
+  routing: { risk_paths: { money: ["(^|/)pay/"] }, test_paths: ["^spec/"], test_map_fallback: ["spec"] } })); put("conf/p.json", "{}"); });
+const routing = { risk_paths: { money: ["(^|/)pay/"] }, test_paths: ["^spec/"], exclude_paths: ["\\.lock$"],
+  test_map: [{ paths: "^src/([^/]+)/", tests: ["spec/\\1"] }, { paths: "^spec/support/", tests: ["spec"] }] };
+const scopeCfg = (name, extra) => {
+  const file = path.join(tmp, `scope-${name}.json`);
+  fs.writeFileSync(file, JSON.stringify({ routing: { ...routing, ...extra } }));
+  return file;
+};
+const std = scopeCfg("std", {});
+const scopeRun = (head, stage = "integration", config = std) => py(["scope", "--repo", sr, "--base", "main", "--head", head,
+  "--stage", stage, "--config", config], sr);
+function scopeOf(head, stage, config) {
+  const s = scopeRun(head, stage, config);
+  assert.equal(s.status, 0, `${head}: ${s.stdout}${s.stderr}`);
+  const got = JSON.parse(s.stdout);
+  const c = py(["check", "--repo", sr, "--base", "main", "--head", head, "--declared", "TAM", "--config", config || std], sr);
+  assert.equal(c.status, 0, c.stderr);
+  for (const key of ["test_scope", "test_scope_reason", "affected_tests", "unmapped"]) {
+    assert.deepEqual(JSON.parse(c.stdout)[key], got[key], `check and scope agree on ${key} for ${head}`);
+  }
+  return got;
+}
+let sc = scopeOf("docs");
+assert.equal(sc.test_scope, "docs"); assert.deepEqual(sc.affected_tests, []); assert.equal(sc.changed, 2);
+sc = scopeOf("code");
+assert.equal(sc.test_scope, "affected"); assert.deepEqual(sc.affected_tests, ["spec/a"]); assert.deepEqual(sc.unmapped, []);
+assert.equal(sc.affected_known, true);
+assert.equal(sc.test_scope_reason, "no risk fact", "the reason claims nothing the diff does not show");
+sc = scopeOf("risk");
+assert.equal(sc.test_scope, "full"); assert.match(sc.test_scope_reason, /risk fact: money/); assert.equal(sc.stage_scope, "full");
+sc = scopeOf("risk", "dev");
+assert.equal(sc.test_scope, "full"); assert.equal(sc.stage_scope, "affected", "dev runs at most the affected tests");
+assert.equal(scopeOf("docs", "dev").stage_scope, "docs", "dev does not raise a docs scope");
+// an unmapped file widens the scope: to the fallback when there is one, else to the full suite
+sc = scopeOf("unmapped");
+assert.equal(sc.test_scope, "full"); assert.deepEqual(sc.unmapped, ["lib/x.js"]); assert.equal(sc.affected_known, false);
+assert.match(sc.test_scope_reason, /routing\.test_map_fallback/);
+sc = scopeOf("unmapped", "integration", scopeCfg("fallback", { test_map_fallback: ["spec"] }));
+assert.equal(sc.test_scope, "affected"); assert.deepEqual(sc.affected_tests, ["spec/a", "spec"]); assert.equal(sc.affected_known, true);
+// no risk path at all: the risk cannot be judged, so the scope is full (one host has no "routing" block)
+sc = scopeOf("code", "integration", scopeCfg("norisk", { risk_paths: {} }));
+assert.equal(sc.test_scope, "full"); assert.match(sc.test_scope_reason, /routing\.risk_paths/);
+assert.equal(scopeOf("docs", "integration", scopeCfg("norisk", { risk_paths: {} })).test_scope, "docs", "documents carry no risk fact");
+// "only documents changed" means every changed path, on both sides of a move, is a document
+assert.equal(scopeOf("lock").test_scope, "full", "a file left out of the size count is still a changed file");
+assert.deepEqual(scopeOf("lock-and-code").unmapped, ["deps.lock"], "mapped code beside it does not hide a lock file");
+assert.equal(scopeOf("list").test_scope, "full", "a dependency list named .txt is no document");
+sc = scopeOf("to-docs");
+assert.equal(sc.test_scope, "affected", "code moved into docs/ is a removed code file"); assert.deepEqual(sc.affected_tests, ["spec/a"]);
+assert.equal(scopeOf("from-risk").test_scope, "full", "code moved out of a risk path");
+r = scopeRun("main");
+assert.equal(JSON.parse(r.stdout).changed, 0); assert.equal(JSON.parse(r.stdout).test_scope, "full", "no changed file is not a docs-only diff");
+// a deleted test cannot be run: it adds no selector, and alone it leaves the affected tests unknown
+sc = scopeOf("gone-test-and-code");
+assert.deepEqual(sc.affected_tests, ["spec/a"], "a deleted test is no selector");
+assert.deepEqual(sc.unmapped, ["spec/a/gone.js"], "a deleted test without a map entry is an unmapped file");
+assert.equal(sc.test_scope, "full", "a deleted test, no map entry, no fallback");
+sc = scopeOf("gone-test-and-code", "integration", scopeCfg("gone-fallback", { test_map_fallback: ["spec"] }));
+assert.equal(sc.test_scope, "affected"); assert.deepEqual(sc.affected_tests, ["spec/a", "spec"], "the fallback applies to a deleted test too");
+sc = scopeOf("gone-test-and-code", "integration", scopeCfg("gone-fallback-self", { test_map_fallback: ["spec/a/gone.js"] }));
+assert.equal(sc.test_scope, "full", "a fallback that names only the deleted test is no fallback"); assert.equal(sc.affected_known, false);
+assert.deepEqual(sc.affected_tests, ["spec/a"], "a deleted fallback is no selector");
+assert.match(sc.test_scope_reason, /1 changed file\(s\) without a routing\.test_map entry, and every routing\.test_map_fallback entry is deleted by the diff/);
+sc = scopeOf("gone-test-and-code", "integration", scopeCfg("gone-fallback-part", { test_map_fallback: ["spec/a/gone.js", "spec"] }));
+assert.equal(sc.test_scope, "affected"); assert.deepEqual(sc.affected_tests, ["spec/a", "spec"], "the fallback that is left applies, the deleted one does not");
+sc = scopeOf("gone-helper-and-code");
+assert.deepEqual(sc.affected_tests, ["spec", "spec/a"], "a deleted helper keeps its map entry next to other changes");
+// a map entry that names the deleted file itself selects nothing: the file is unmapped, never a selector that cannot run
+sc = scopeOf("gone-test-and-code", "integration", scopeCfg("gone-self", { test_map: [...routing.test_map, { paths: "^(spec/a/.*)$", tests: ["\\1"] }] }));
+assert.deepEqual(sc.affected_tests, ["spec/a"], "a map entry cannot select a deleted file"); assert.deepEqual(sc.unmapped, ["spec/a/gone.js"]);
+sc = scopeOf("gone-test"); assert.equal(sc.test_scope, "full"); assert.deepEqual(sc.unmapped, ["spec/a/gone.js"]);
+// names arrive as they are on disk (git quotes them without -z); a map entry wins for shared test files
+assert.deepEqual(scopeOf("own-test").affected_tests, ["spec/a b;$(x)'\"\u00fc.js"]);
+assert.deepEqual(scopeOf("helper").affected_tests, ["spec"], "a shared test helper runs what its map entry names");
+assert.equal(scopeOf("risk-name").test_scope, "full", "a risk path with a non-ASCII name is still a risk path");
+// documents that hide risk: only the file ending says "document", and the path is a risk path
+sc = scopeOf("pay-txt"); assert.equal(sc.test_scope, "full", "a .txt on a risk path is no document"); assert.match(sc.test_scope_reason, /risk fact: money/);
+const byName = scopeCfg("by-name", { risk_paths: { money: ["(?i)pay"] } });
+assert.equal(scopeOf("pay-md", "integration", byName).test_scope, "docs", "an .md file stays a document, also one about payments");
+assert.equal(scopeOf("pay-txt-in-docs", "integration", byName).test_scope, "docs", "a .txt in a documents folder stays a document");
+assert.equal(scopeOf("plain-txt").test_scope, "docs", "a .txt outside the risk paths stays a document");
+assert.equal(scopeOf("pay-txt", "integration", scopeCfg("whole-path", { risk_paths_mode: "replace", docs_paths: ["^.*\\.txt$"] })).test_scope, "full",
+  "a pattern written over the whole path still knows only the ending");
+assert.equal(scopeOf("pay-txt", "integration", scopeCfg("host-folder", { docs_paths: ["^src/pay/.*\\.txt$"] })).test_scope, "docs",
+  "a host that names the folder as documents is believed");
+sc = scopeOf("submodule"); assert.equal(sc.test_scope, "full", "a submodule entry is no document"); assert.deepEqual(sc.unmapped, ["docs/mod"]);
+sc = scopeOf("hidden-submodule"); assert.equal(sc.test_scope, "full", "ignore = all in .gitmodules does not hide a submodule entry");
+for (const head of ["pay-txt", "submodule", "hidden-submodule"]) {   // the route itself is sized as before
+  r = py(["check", "--repo", sr, "--base", "main", "--head", head, "--declared", "native", "--config", std], sr);
+  assert.equal(r.status, 0, r.stderr);
+  const v = JSON.parse(r.stdout); assert.deepEqual([v.verdict, v.required, v.reason], ["OK", "native", "docs-only diff"], `check verdict for ${head}`);
+}
+// a diff that touches the files which decide the scope: full, with that as the reason
+git(sr, "checkout", "-q", "own-config");
+const own = path.join(sr, "slice-method.json");
+sc = scopeOf("own-config", "integration", own);
+assert.equal(sc.test_scope, "full"); assert.match(sc.test_scope_reason, /changes '(slice-method|conf\/p)\.json', which decides the test scope/);
+assert.equal(scopeOf("own-config", "dev", own).stage_scope, "affected");
+fs.writeFileSync(path.join(tmp, "elsewhere.json"), fs.readFileSync(own));
+fs.mkdirSync(path.join(tmp, "conf"), { recursive: true }); fs.writeFileSync(path.join(tmp, "conf", "p.json"), "{}");
+sc = scopeOf("own-config", "integration", path.join(tmp, "elsewhere.json"));
+assert.match(sc.test_scope_reason, /changes 'slice-method\.json', which decides/, "a copy of the config from elsewhere does not hide the change");
+fs.symlinkSync(path.join(sr, "conf", "p.json"), path.join(tmp, "link.json"));
+assert.match(scopeOf("own-config", "integration", path.join(tmp, "link.json")).test_scope_reason, /changes 'conf\/p\.json'/, "a config behind a symlink");
+git(sr, "checkout", "-q", "main");
+fs.mkdirSync(path.join(sr, "docs/mod"), { recursive: true }); fs.writeFileSync(path.join(sr, "docs/mod/c.json"), fs.readFileSync(std));
+assert.match(scopeOf("submodule", "integration", path.join(sr, "docs/mod/c.json")).test_scope_reason, /changes 'docs\/mod', which decides/,
+  "a config inside a submodule whose entry the diff changes");
+fs.rmSync(path.join(sr, "docs/mod"), { recursive: true });
+r = scopeRun("newline"); assert.equal(r.status, 2, "a selector is one line: " + r.stdout); assert.match(r.stderr, /line break/);
+// usage: no declared route is asked for, base and stage are
+for (const args of [["--base", "main"], ["--stage", "dev"], ["--base", "main", "--stage", "review"]]) {
+  r = py(["scope", "--repo", sr, "--config", std, ...args], sr);
+  assert.equal(r.status, 2, args.join(" ")); assert.equal(r.stdout, "");
+}
+r = py(["scope", "--repo", sr, "--config", std, "--base", "nope", "--stage", "dev"], sr); assert.equal(r.status, 2);
+// one source: the table in method/control-dosing.json and the copy hosts run are the same
+const table = JSON.parse(fs.readFileSync(path.join(root, "method", "control-dosing.json"), "utf8")).sliceTestScope;
+const runtime = JSON.parse(cp.execFileSync("python3", ["-c",
+  "import json,sys; sys.dont_write_bytecode=True; sys.path.insert(0,sys.argv[1]); import route; print(json.dumps({'byRoute':route.TEST_SCOPE,'stageMax':route.STAGE_MAX}))",
+  path.dirname(route)], { encoding: "utf8" }));
+assert.deepEqual({ byRoute: table.byRoute, stageMax: table.stageMax }, runtime, "control-dosing.json sliceTestScope and route.py differ");
+
 console.log("test-acef-slice-route: OK");

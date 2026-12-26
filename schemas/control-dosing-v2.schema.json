@@ -47,6 +47,16 @@
     "notes": {
       "type": "string"
     },
+    "sliceEvidence": {
+      "type": "object"
+    },
+    "sliceTestScope": {
+      "type": "object",
+      "required": [
+        "byRoute",
+        "stageMax"
+      ]
+    },
     "workflowBundles": {
       "type": "object",
       "additionalProperties": false,

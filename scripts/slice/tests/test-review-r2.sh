@@ -187,7 +187,7 @@ out=$(r2 brief --slice docs/slices/DEMO-02.md --review docs/slices/DEMO-02-revie
 check "$rc" 0 "full with a listed reason"
 has "$out" "Review scope: full — redesign" "full reason printed in the scope line"
 has "$out" "**Tam kapsam (redesign).** Bütün dilim yeniden incelenir: \`git diff ${BASE:0:7} ${HEAD1:0:7}\`" "full scope reviews the whole slice diff"
-has "$out" "Tam takım yine koşmaz" "full scope still runs no full suite"
+has "$out" "Tam takım bu kapsamda da gerekmez" "full scope owes no full suite"; has "$out" "isteyerek koşan yazılı gerekçe verir" "full scope: one by choice needs a reason"
 printf '# empty\n' > "$T/none.md"
 r2 brief --slice docs/slices/DEMO-02.md --review "$T/none.md" --reviewed "$REVIEWED" --session s >/dev/null 2>&1
 check "$?" 2 "a review report without findings refused"

@@ -14,10 +14,17 @@
   "selfcheck": "scripts/standards-check.sh .",
   "gate": {
     "require_clean_tree": true,
+    "require_scope": true,
     "commands": [
       {
         "name": "tests",
-        "run": "{{test_command}}"
+        "run": "{{test_command}}",
+        "scopes": ["full"]
+      },
+      {
+        "name": "tests-affected",
+        "run": "while IFS= read -r t; do {{test_command}} \"$t\" </dev/null || exit 1; done < \"{affected_tests_file}\"",
+        "scopes": ["affected"]
       },
       {
         "name": "static-analysis",
@@ -25,7 +32,8 @@
       },
       {
         "name": "standards",
-        "run": "{{standards_check}}"
+        "run": "{{standards_check}}",
+        "scopes": ["docs", "affected", "full"]
       },
       {
         "name": "boundaries",

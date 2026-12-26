@@ -8,7 +8,7 @@
     "test_filter": "php vendor/bin/phpunit --filter",
     "static_analysis": "php vendor/bin/phpstan analyse --no-progress",
     "boundary_check": "php scripts/check-module-boundaries.php",
-    "standards_check": "scripts/standards-check.sh {tree}",
+    "standards_check": "scripts/standards-check.sh \"{tree}\"",
     "route_list": "php artisan route:list --json",
     "app_shell": "php artisan tinker --execute",
     "migrate_roundtrip": "scripts/migrate-roundtrip.sh",

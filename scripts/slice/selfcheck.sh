@@ -84,8 +84,8 @@ need docs/slice-lane/SOURCES.md 'LICENSES/security-audit-MIT.txt' '/Users/ramaza
 need templates/slice/review-checklist.md '## A —' '## B —' '## C —' '## D —' '## E —' 'scrollWidth <= 390' 'yalnız dilim UI'"'"'a dokunuyorsa' 'AYNI inceleyici oturumunda'
 need templates/slice/review-r2.md '<SLICE-ID>' 'Aynı inceleyici oturumu' 'git diff <önceki-sha> <yeni-sha>'
 # Round-2 scope (owner decision 2026-11-03): generated brief, narrow by default, fixed scope/session lines
-need templates/slice/review-r2.md 'Review scope: <narrow | full> — <gerekçe>' 'Reviewer session: <same' '## Kapsam' 'scripts/slice/review-r2.py brief' 'Hiçbir inceleme turunda tam takım koşmaz'
-need method/SLICE_LANE.md 'scripts/slice/review-r2.py brief' 'Reviewers do not run the full suite' 'the integration run is the only full run'
+need templates/slice/review-r2.md 'Review scope: <narrow | full> — <gerekçe>' 'Reviewer session: <same' '## Kapsam' 'scripts/slice/review-r2.py brief' 'Hiçbir inceleme turu tam takım gerektirmez'
+need method/SLICE_LANE.md 'scripts/slice/review-r2.py brief' 'Reviewers owe no full suite' 'the one full run that is due is the integration run'
 need templates/slice/closing-note.md 'Review scope:'
 need templates/slice/slice.md 'Yarış testleri' 'Review scope (r2+)'
 need templates/slice/closing-note.md 'Süre-geliştirme-dk:' 'Süre-inceleme-dk:' 'REVISE-turu:' 'Kaçan-hata:' 'Etiket adayı:'
@@ -123,7 +123,9 @@ need templates/slice/user-goal-tour.md '**slice modunda** bulgular dilimin günc
 # Stage tour check (owner decision 2026-12-23, method/SLICE_LANE.md step 3c): verdict per listed case, 7 days, own database
 need method/SLICE_LANE.md '3c. **Stage tour by Codex**' 'scripts/slice/tour.py stage <report.md>' 'One throwaway database per tester' 'older than 7 days' 'What the check does not see' 'must exit 0 (3c)'
 need templates/slice/user-goal-tour.md 'Her test ajanına ayrı, tek kullanımlık veritabanı' 'scripts/slice/tour.py stage <report.md>' 'Tour date: <YYYY-MM-DD' 'EXTERNAL — <kalan adım, kim yapacak> · backlog <id>' '| ID | Verdict |'
-need schemas/slice-method.schema.json '"user_profiles"' '"stage_tour_cases"'
+need schemas/slice-method.schema.json '"user_profiles"' '"stage_tour_cases"' '"require_scope"' '"scopes"'
+# Test scope from the diff (owner decision 2026-12-26, method/SLICE_LANE.md "Test budget")
+need method/SLICE_LANE.md '**The gate takes its test scope from the diff**' '--base <merge>^1' '"Not due" means' 'Review date: 2027-01-23'
 need method/PRODUCT_LANGUAGE.md 'need to know or do something now' 'raw agent notes' 'not real user testing'
 need method/TEST_PIPELINE.md 'Every status assertion on a user-visible runtime path should be paired with a content or negative assertion' 'UI-visible claims cannot close on non-UI evidence alone' 'Adding text to a screen so that a test can find it is a defect'
 
