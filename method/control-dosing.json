@@ -487,5 +487,13 @@
     ],
     "others": "none"
   },
+  "sliceTestScope": {
+    "rule": "Owner decision 2026-12-26 (Karar 42a): the gate takes its test scope from the diff (scripts/slice/route.py scope), never from the caller. byRoute is the scope each route needs, stageMax the most a stage owes; asking for less is refused, asking for more needs a written reason and is counted (full_runs detector, weekly retro). Hosts do not get this file: route.py carries the copy they run (TEST_SCOPE, STAGE_MAX) and scripts/test-acef-slice-route fails when the two differ.",
+    "incident": "Until 2026-12-26 the rule was text: gate.sh took light or full from its caller, and in both hosts that used it (JakoMeet, CursorPanel) the light gate ran the whole suite.",
+    "cost": "Two git diff calls and one python start per gate; a test map (routing.test_map) and scoped commands per host; a full run by choice needs a written reason.",
+    "reviewBy": "2027-01-23",
+    "byRoute": { "docs-only": "docs", "native": "affected", "HAFIF": "affected", "TAM": "full" },
+    "stageMax": { "dev": "affected", "integration": "full" }
+  },
   "notes": "Execution workflow determines base controls; guarded assurance adds the former guarded safety contract orthogonally and never duplicates review phases. Repo Native creates no ACEF run."
 }
