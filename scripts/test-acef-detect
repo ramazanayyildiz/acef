@@ -1156,11 +1156,13 @@ try:
     # review round 1 of PR #50: an unknown word or a missing field is a source error; it is not counted and clears nothing
     for label, change in (("an unknown scope", {"scope": "typo"}), ("an unknown due scope", {"due": "typo"}),
                           ("no due field", {"due": "-"}), ("a due scope that is no word", {"due": 1}),
-                          ("full_started as a string", {"full_started": "false"}), ("no full_started", {"full_started": "-"})):
+                          ("full_started as a string", {"full_started": "false"}), ("full_started as a number", {"full_started": 1}),
+                          ("no full_started", {"full_started": "-"})):
         put(runs_log, gate_row(**change))
         rc, o = run("--only", "full_runs", config=gfr, env=ENV_R)
         check(f"full_runs: {label} is a SOURCE_ERROR and clears no alert",
               "SOURCE_ERROR" in o and "gate_runs" in o and "CLEARED" not in o, o)
+        check(f"full_runs: {label} is not counted", "above the scope that was due" not in o, o)
     put(runs_log, json.dumps({"ts": iso(ago(5)), "due": "affected"}) + "\n")
     rc, o = run("--only", "full_runs", config=gfr, env=ENV_R)
     check("full_runs: a row without the scope that ran is unknown, not clean", "SOURCE_ERROR" in o and "CLEARED" not in o, o)

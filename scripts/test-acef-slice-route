@@ -425,7 +425,13 @@ fs.writeFileSync(path.join(tmp, "elsewhere.json"), fs.readFileSync(own));
 fs.mkdirSync(path.join(tmp, "conf"), { recursive: true }); fs.writeFileSync(path.join(tmp, "conf", "p.json"), "{}");
 sc = scopeOf("own-config", "integration", path.join(tmp, "elsewhere.json"));
 assert.match(sc.test_scope_reason, /changes 'slice-method\.json', which decides/, "a copy of the config from elsewhere does not hide the change");
+fs.symlinkSync(path.join(sr, "conf", "p.json"), path.join(tmp, "link.json"));
+assert.match(scopeOf("own-config", "integration", path.join(tmp, "link.json")).test_scope_reason, /changes 'conf\/p\.json'/, "a config behind a symlink");
 git(sr, "checkout", "-q", "main");
+fs.mkdirSync(path.join(sr, "docs/mod"), { recursive: true }); fs.writeFileSync(path.join(sr, "docs/mod/c.json"), fs.readFileSync(std));
+assert.match(scopeOf("submodule", "integration", path.join(sr, "docs/mod/c.json")).test_scope_reason, /changes 'docs\/mod', which decides/,
+  "a config inside a submodule whose entry the diff changes");
+fs.rmSync(path.join(sr, "docs/mod"), { recursive: true });
 r = scopeRun("newline"); assert.equal(r.status, 2, "a selector is one line: " + r.stdout); assert.match(r.stderr, /line break/);
 // usage: no declared route is asked for, base and stage are
 for (const args of [["--base", "main"], ["--stage", "dev"], ["--base", "main", "--stage", "review"]]) {

@@ -261,6 +261,7 @@ edit() { python3 -c 'import sys; p,a,b=sys.argv[1:]; s=open(p,encoding="utf-8").
 on_host own-config; echo y > src/pay/z; edit slice-method.json '(^|/)pay/' '^other/'; edit slice-method.json '"test_map"' '"test_map_fallback": ["fallback"], "test_map"'; done_br own-config
 on_host own-profile; echo y > src/a/x.js; edit profile.json '"placeholders"' '"routing": {"test_map_fallback": ["spec"]}, "placeholders"'; done_br own-profile
 on_host own-route; echo y > src/pay/z; edit scripts/route.py '"TAM": "full"' '"TAM": "docs"'; done_br own-route
+on_host own-blind; echo y > src/pay/z; edit scripts/route.py '"TAM": "full"' '"TAM": "docs"'; edit scripts/route.py '    elif own:' '    elif False:'; done_br own-blind
 on_host own-gate; echo y > src/a/x.js; echo '# x' >> scripts/gate.sh; done_br own-gate
 on_host own-nothing; echo y > src/a/x.js; done_br own-nothing
 CFG=../repo/slice-method; GATE=$T/repo/scripts/gate.sh
@@ -268,11 +269,17 @@ for c in config:slice-method.json profile:profile.json route:scripts/route.py ga
     g "own-${c%%:*}" --base host $I; check "$rc:$ran" "0:links lint smoke suite " "the diff changes ${c#*:}: the full suite"
     has "$scope" "derived=full" "the diff changes ${c#*:}: derived full"; has "$scope" "changes '${c#*:}', which decides the test scope" "the diff changes ${c#*:}: the reason names it"
 done
+# a router that no longer looks at itself: the gate does
+g own-blind --base host $I; check "$rc:$ran" "0:links lint smoke suite " "a changed route.py that calls a risk docs: the full suite all the same"
+has "$scope" "derived=full" "a changed route.py that calls a risk docs: derived full"; has "$scope" "changes 'scripts/route.py', which decides" "a changed route.py that calls a risk docs: the reason"
+g own-blind --base host $D; refused "a changed route.py that calls a risk docs, at dev: the affected tests are due, and unknown"
 g own-profile --base host $D; check "$rc:$ran" "0:links lint tests-affected " "a changed profile at dev: at most the affected tests are owed"
 has "$scope" "SCOPE affected stage=dev derived=full" "a changed profile at dev: the derived scope stays full"
 g own-nothing --base host $I; has "$scope" "SCOPE affected " "the diff touches none of them: affected"
 git checkout -q host; git worktree add -q "$T/hw" own-gate
 out=$(bash "$T/repo/scripts/gate.sh" --base host $I "$T/hw" 2>&1); has "$out" "changes 'scripts/gate.sh', which decides" "a gate started from another checkout of the host sees it too"
+git -C "$T/hw" checkout -q --detach own-profile
+out=$(bash "$T/repo/scripts/gate.sh" --config "$T/repo/slice-method.json" --base host $I "$T/hw" 2>&1); has "$out" "changes 'profile.json', which decides" "a config and profile read from another checkout of the host too"
 git worktree remove --force "$T/hw"; git checkout -q main
 CFG=std; GATE=$HERE/gate.sh
 
@@ -300,6 +307,7 @@ check "$rc:$(logged full_started)" "0:true" "the suite ran: started"
 cfg redsuite 'A[3]["run"]="false"; A.pop()'; CFG=redsuite; g code --base main $I --full --reason "check batch"
 check "$rc:$(logged full_started)" "1:true" "a suite that fails did start"
 CFG=whole; g code --full; check "$(logged full_started)" "true" "no command for the full scope alone: any command that started counts"
+g code; check "$(logged full_started)" "false" "the same commands in a light run: no full run"
 CFG=std; g code --base main $D; check "$(logged full_started)" "false" "an affected run started no full suite"
 
 # ---- every shipped example config, as it is (only the commands behind the {{placeholders}} are echoes): a host that copies it
