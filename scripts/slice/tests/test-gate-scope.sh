@@ -125,7 +125,8 @@ g newline --base main $D; refused "a file name with a line break"
 # ---- the gate cannot derive the scope: exit 2, never a lighter scope
 mkdir -p "$T/alone" && cp "$HERE/gate.sh" "$T/alone/"; GATE=$T/alone/gate.sh
 g code --base main $D; refused "route.py missing"; has "$err" "route.py" "route.py missing: named"
-printf 'import sys\nprint("{}")\nsys.exit(3)\n' > "$T/alone/route.py"; g code --base main $D; refused "route.py fails"
+answer='{\"changed\": 1, \"test_scope\": \"docs\", \"stage_scope\": \"docs\", \"test_scope_reason\": \"x\", \"affected_tests\": [], \"affected_known\": true, \"unmapped\": []}'
+printf 'import sys\nprint("%s")\nsys.exit(3)\n' "$answer" > "$T/alone/route.py"; g code --base main $D; refused "route.py fails after it printed a lighter scope"
 printf 'print("{}")\n' > "$T/alone/route.py"; g code --base main $D; refused "route.py answers without a scope"
 printf 'print("{\\"stage_scope\\": \\"none\\", \\"test_scope\\": \\"none\\", \\"changed\\": 1}")\n' > "$T/alone/route.py"; g code --base main $D; refused "route.py answers an unknown scope"
 GATE=$HERE/gate.sh
@@ -135,13 +136,13 @@ git checkout -q code; echo z > docs/loose.md
 g code --base main $D --allow-dirty; refused "a derived scope on a dirty tree (its changes are not in the diff)"; rm -f docs/loose.md
 
 # ---- usage
-g code --base main; refused "--base without --stage"
-g code $D; refused "--stage without --base"
+g code --base main; refused "--base without --stage"; has "$err" "go together" "--base without --stage: says so"
+g code $D; refused "--stage without --base"; has "$err" "go together" "--stage without --base: says so"
 g code --base "" $D; refused "empty --base"
 g code --base main --stage review; refused "unknown stage"
 g code --base main $D --scope light; refused "unknown scope"
-g code --base main $D --full --scope affected; refused "--full together with another scope"
-g code --scope affected; refused "--scope affected without a base"
+g code --base main $D --full --scope affected; refused "--full together with another scope"; has "$err" "cannot stand next to" "--full with another scope: says so"
+g code --scope affected; refused "--scope affected without a base"; has "$err" "--scope affected needs --base" "--scope without a base: says so"
 bad_cfg() { cfg bad "$1"; CFG=bad; g code; refused "$2"; CFG=std; }
 bad_cfg 'A[0]["scopes"]=[]' "empty scopes"
 bad_cfg 'A[0]["scopes"]="docs"' "scopes as a string"
