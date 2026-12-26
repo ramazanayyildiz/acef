@@ -94,7 +94,7 @@ Leave `--base` and `--stage` out until the steps are done.
 3. **Test map** (`routing.test_map`, `routing.test_map_fallback`). Selectors are what the test command accepts, usually
    file or folder paths. Map shared test helpers and fixtures too: an unmapped changed test file selects only itself.
    A deleted file needs an entry like any other; without one it adds the fallback. The fallback is a wider set, for
-   example the folder with the unit tests, not the whole suite. Without a fallback a deleted test file means `full`.
+   example the folder with the unit tests, not the whole suite. A fallback file that the diff deletes does not count. Without a fallback a deleted test file means `full`.
 4. **Commands.** Give each entry in `gate.commands` its `scopes`. Without the key it runs in `affected` and `full`.
 
    ```json
@@ -107,8 +107,9 @@ Leave `--base` and `--stage` out until the steps are done.
    At least one command needs `docs`, else a diff with only documents fails the gate. `{affected_tests_file}` is the path
    of a file with one selector per line. The names come from the diff: read the file line by line, as above, and never
    put its content on a command line with `$(cat …)`. The loop starts the test command once per selector; a runner that
-   reads a list file is faster. Paths are put in as they are: one with a character that has a meaning to the shell
-   (`;`, `&`, `$`, a quote, a bracket) makes the command a FAIL. For a path with a space, write `"{tree}"` in double quotes.
+   reads a list file is faster. A path reaches the command as one piece of data, whatever is in it, with or
+   without quotes around the placeholder and also in a `bash -c` script. Not covered: text that another program hands to a
+   shell (`ssh`, `su -c`, `make`). Use plain folder names there.
 5. **Callers.** `--stage dev` for the developer, the reviewer, the clean-tree re-run and after the merge
    (`--base <merge>^1`); `--stage integration` on the final head before the merge. Commit first: a derived scope on a
    dirty tree is refused, also with `--allow-dirty`.
@@ -125,9 +126,18 @@ size count (`exclude_paths`, for example lock files) count here.
 A diff that changes the slice config, the stack profile, `route.py` or `gate.sh` is `full` at integration. So the change
 that sets this up runs the full suite once. The scripts and the config still come from the changed tree then: a diff that
 turns the suite command into `true`, or takes the rule out of `gate.sh`, is not stopped. To measure such a change by the
-old rules, start the gate from a checkout of the merge target and give it that config:
-`<merge target checkout>/scripts/gate.sh --config <merge target checkout>/slice-method.json --base <merge target> --stage
-integration <tree>`.
+old rules, start the gate from a checkout of the merge target (`<mt>`) and give it that config:
+
+```bash
+env -u SLICE_STACK_PROFILE <mt>/scripts/gate.sh --config <mt>/slice-method.json --base <merge target> --stage integration <tree>
+```
+
+- **The merge target must already know scoped calls.** An older `gate.sh` refuses `--base` with exit 2. Then run its own full
+  gate: `env -u SLICE_STACK_PROFILE <mt>/scripts/gate.sh --full --config <mt>/slice-method.json <tree>`.
+- **Clear `SLICE_STACK_PROFILE`, as above, or pin the profile** with `--profile <mt>/<profile>`. The variable wins over the
+  profile that the config names, and a profile from the changed tree can turn the test command into `true`.
+- **This protects the list of commands, not what they run.** A command such as `sh run.sh` still runs the `run.sh` of the
+  changed tree. A reviewer reads changes to such scripts.
 
 Two gates at the same time in one tree keep their scope and selectors apart, but they write the same
 `.tmp/gate/<name>.log`. The check for "zero tests ran" reads that log, so give each its own `GATE_LOG_DIR`, inside a

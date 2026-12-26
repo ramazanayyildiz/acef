@@ -115,8 +115,9 @@ counted (owner decision 2026-12-26).
   next to it: only documents changed → `docs` (no application test), no risk fact → `affected`, a risk fact → `full`.
   - `--stage dev` owes at most `affected`: developer, reviewer, clean-tree re-run, and post-merge with
     `--base <merge>^1`. `--stage integration` owes the derived scope: the run on the final head before the merge.
-  - A changed or deleted file without a `routing.test_map` entry adds `routing.test_map_fallback`. Without a fallback the
-    scope is `full`, and a `dev` gate that has to select tests stops (exit 2) and names the file to map.
+  - A changed or deleted file without a `routing.test_map` entry adds `routing.test_map_fallback`. Without a fallback, or
+    when the diff deletes every entry of it, the scope is `full`, and a `dev` gate that has to select tests stops (exit 2)
+    and names the file to map.
   - A submodule entry is no document. Neither is a file on a risk path that only its name or ending makes a document,
     outside a documents folder (`src/pay/rates.txt`); an `.md` file stays one.
   - A diff that changes what decides the scope is `full`: the slice config, the stack profile, `route.py`, `gate.sh`.
@@ -143,7 +144,7 @@ counted (owner decision 2026-12-26).
   of the report's runs. A baseline the design requires (for example parity runs) is carried into the dev brief as a
   named exception, so a "no full run" brief does not drop it (2026-11-22). The slice records
   `Baseline: <report link> | new run: <reason>`.
-- **Reviewers do not run the full suite**, in any review round. A review round re-runs focused tests, mutations, the slice's race tests and the contract set; the integration run is the only full run that is due. One by choice needs a written reason and is counted.
+- **Reviewers owe no full suite**, in any review round. A review round re-runs focused tests, mutations, the slice's race tests and the contract set; the one full run that is due is the integration run. A reviewer who wants one anyway writes the reason, and the run is counted.
 - **Why TAM keeps a pre-merge full run:** a conflict between two merges is caught before money or data code reaches
   main, not the next morning. For HAFİF work, the nightly run catches it.
 - **Run the suite on the production OS at least nightly.** One host's first Linux run exposed three macOS-only test
@@ -320,8 +321,8 @@ backlog -> slice file -> own worktree + port + DB    ->  simplify pass (2b)     
    `fix-larger-than-slice`, `redesign`. A fix that hits a risk path rule, or is large relative to the slice
    (`review.r2_full_ratio`, default 0.5), is refused as narrow (SCOPE_UP). Every round-2+ report carries
    `Review scope: narrow | full — <reason>`. `review-r2.py check` fails a report without it, `full` without a listed
-   reason, or a fresh session without the note; it warns on a full-suite run inside a review round. Neither scope runs
-   the full suite (Test budget).
+   reason, or a fresh session without the note; it warns on a full-suite run inside a review round. Neither scope owes
+   a full suite; one by choice needs a written reason (Test budget).
    **Round caps** (owner decisions 2026-10-25, 2026-11-08 and 2026-12-21, R-6): after a second REVISE the coordinator stops
    patching and re-rules — redesign, split or narrow; "keep patching" is not a ruling, and a reviewer's suggested fix is
    a hypothesis, not a specification. `review-r2.py brief` refuses a round-3 brief unless it records that re-ruling

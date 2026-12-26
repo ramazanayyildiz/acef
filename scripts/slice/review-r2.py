@@ -596,13 +596,15 @@ def render_scope(d):
         o += ["", f"**Tam kapsam ({d['reason']}).** Bütün dilim yeniden incelenir: `git diff {s7(d['base'])} "
               f"{s7(d['head'])}`, her K maddesi, sınıfın kontrol listesi, yeni/değişen her kuralda sınıfın mutasyonları "
               "(yalnız düzeltilen satırlarda değil). Aşağıdaki önceki bulgular ve düzeltme parçaları yine tek tek "
-              "kontrol edilir. Tam takım yine koşmaz: gereken tek tam koşu merge öncesi entegrasyon koşusudur."]
+              "kontrol edilir. Tam takım bu kapsamda da gerekmez: gereken tek tam koşu merge öncesi entegrasyon koşusudur; "
+              "isteyerek koşan yazılı gerekçe verir, koşu sayılır."]
         if d["hits"]:
             o.append("Düzeltmenin değdiği yol kuralları: " + "; ".join(
                 f"{k}: " + ", ".join(f"`{f}`" for f in v[:5]) for k, v in d["hits"].items()) + ".")
     else:
         o += ["", "**Dar kapsam.** Yalnız önceki bulgular, düzeltme parçaları ve dokundukları yer (aşağıda). "
-              "Tekrarlanmaz: tam inceleme, düzeltmenin dokunmadığı K maddeleri, tam takım."]
+              "Tekrarlanmaz: tam inceleme, düzeltmenin dokunmadığı K maddeleri. Tam takım gerekmez; isteyerek koşan yazılı "
+              "gerekçe verir, koşu sayılır."]
 
     o += ["", "### Önceki bulgular ve düzeltme parçaları", ""]
     shown = {}
@@ -785,7 +787,7 @@ def check_one(path, pats):
             if m:
                 mode = f" ({m.group(3)})" if pat is GATE_SUMMARY else ""
                 warns.append(f"R2_FULL_SUITE line {n}: {label}{mode}: a full-suite run inside a review round? "
-                             "Reviewers run focused tests; the integration run is the only full run")
+                             "A reviewer owes focused tests, no full run; one by choice needs a written reason")
                 break
     for f in fails:
         print(f"FAIL {f} — {path}")

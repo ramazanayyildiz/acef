@@ -17,7 +17,8 @@ counted and stand in the weekly retro.
   - A diff that changes what decides the scope is `full` too: the slice config, the stack profile, `route.py`, `gate.sh`.
   - The scope reads both sides of a moved file, counts files that `exclude_paths` leaves out of the size (lock files), and
     lets a `test_map` entry win for a changed test file (shared helpers). A deleted file keeps its map entry and the
-    fallback, but is never a selector itself.
+    fallback, but is never a selector itself, also when the fallback names it. When the diff deletes every entry of the
+    fallback, an unmapped file means `full`.
   - A submodule entry is no document, and neither is a file on a risk path that only its name or ending makes a document
     outside a documents folder (`src/pay/rates.txt`). An `.md` file stays one. The route of `check` does not change.
   - Changed files with a non-ASCII name now match the path rules in `check` too; git quotes such names, and a risk path
@@ -30,9 +31,13 @@ counted and stand in the weekly retro.
     changed, the tree has uncommitted changes, or the affected tests are unknown and a command needs them.
   - `gate.commands[].scopes` says where a command runs; without it, in `affected` and `full` as before. `{affected_tests_file}`
     is the path of a file with one selector per line, so a file name is never read as shell text. Each run has its own.
-  - A path is put into a command as plain text (it went through `sed` before). A path with a character that has a meaning to
-    the shell makes that command a FAIL. **Changed for every host:** that FAIL, and an option given twice is now a usage
-    error; before, the last one won.
+  - A path reaches a command as one piece of data, whatever is in it. It is written with the quoting of the place it stands
+    in, and once more inside a `bash -c` script or an argument of `eval`. Before, it went through `sed` and then to the shell
+    as text: with a `#` in it no command ran and the gate passed, and `;true` could turn a failing command into a PASS.
+  - A command counts as started once its log is open and the tree can be entered. One that gets no further is a FAIL `not
+    run`, and the gate no longer prints an older log as if it were this run's.
+  - **Changed for every host:** the two points above, and an option given twice is now a usage error; before, the last one
+    won.
   - A `SCOPE …` line stands before the last line. The last line keeps its format.
   - Without `--base` the gate runs as before and prints that no scope was derived. `gate.require_scope: true` refuses that.
   - Each run adds one line to `<git common dir>/acef/gate-runs.jsonl`. A failed write warns and changes nothing.
@@ -45,9 +50,9 @@ counted and stand in the weekly retro.
 - **Rules:** `method/SLICE_LANE.md` point 3, "Test budget", steps 3 and 7; the gate calls in the slice, dev report and
   review templates. In the Test budget table "never" is now "not due", because a written reason allows a full run at
   every stage. Its numbers and the review classes did not change.
-- **Hosts:** a gate called without `--base` runs the same commands as before; only an option given twice and a path
-  with a character that has a meaning to the shell (`;`, `&`, `$`, quotes, brackets) are refused now. The updated templates do pass `--base`; in a host that is not set up, such a
-  call stops when `route.py` is missing and fails a diff with only documents. What a host must add:
+- **Hosts:** a gate called without `--base` runs the same commands as before; only an option given twice is
+  refused now. The updated templates do pass `--base`; in a host that is not set up, such a call stops when `route.py` is
+  missing and fails a diff with only documents. What a host must add:
   `docs/slice-lane/adoption.md`, "Test scope from the diff". A host with hand copies re-copies `gate.sh` and `route.py`
   together. Both example configs show the setup, with `require_scope` on.
 - **Tests:** `scripts/slice/tests/test-gate-scope.sh` (new, red first), cases in `scripts/test-acef-slice-route`,
