@@ -293,7 +293,7 @@ fi
 if [ "$RUNS" = affected ] && [ "$KNOWN" != 1 ] && printf '%s\n' "$PARSED" | grep -Fq '{affected_tests_file}'; then
     [ "$SCOPED" = 1 ] || die2 "a gate command runs the affected tests: pass --base <ref> and --stage dev|integration so that they can be derived"
     [ "$UNMAPPED" != - ] || die2 "no affected test exists for this diff ($WHY); drop --scope affected or ask for --scope full"
-    die2 "the affected tests are unknown: no routing.test_map entry matches $UNMAPPED and routing.test_map_fallback is empty; map the file or set a fallback in the host config"
+    die2 "the affected tests are unknown: no routing.test_map entry matches $UNMAPPED and routing.test_map_fallback is empty; map the file or set a fallback in the host config; until then --scope full with a --reason runs everything"
 fi
 
 run_with_timeout() { # <seconds> <cmd>; 0 seconds = no timeout

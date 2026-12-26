@@ -48,8 +48,10 @@
     ]
   },
   "limitations": [
+    "The updated templates pass --base. In a host that is not set up, that call exits 2 without route.py and fails a docs-only diff; a call without --base does the same as before.",
     "No host is covered yet. A host is covered once it has both scripts, risk paths, a test map, scopes on its commands and callers that pass --base; gate.require_scope makes a call without --base an error.",
     "A command without scopes runs in affected and full. A host whose suite command has no scopes still runs the whole suite in an affected gate.",
+    "A scope that is full only because the config cannot tell (no risk paths, an unmapped file without a fallback) counts as due, not as needless: 38 of CursorPanel's last 40 merges today. Only the total number of full runs shows them.",
     "The base is the caller's word. A wrong base gives a wrong scope; it is printed and logged, not judged.",
     "A reason is checked for its form only (two words, no placeholder), not for its content.",
     "The run log is one file per clone on one machine. Gate runs on another machine, runs that never reached a verdict (exit 2, killed) and full suites started without the gate are not in it.",
@@ -62,7 +64,7 @@
     {
       "layer": "tests",
       "ref": "scripts/slice/tests/test-gate-scope.sh",
-      "note": "2026-12-26: committed red first, now 190 checks pass. 51 removals or changes of a rule (gate 28, route and schema 15, counting 8) each turn a case red; six survived the first round because their cases tested another guard, and were fixed."
+      "note": "2026-12-26: committed red first, now 206 checks pass. 51 removals or changes of a rule (gate 28, route and schema 15, counting 8) each turn a case red; six survived the first round because their cases tested another guard, and were fixed."
     },
     {
       "layer": "cli",

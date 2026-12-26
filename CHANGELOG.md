@@ -35,8 +35,10 @@ counted and stand in the weekly retro.
   January 2027). `scripts/test-acef-slice-route` fails when the copy in `route.py` differs.
 - **Rules:** `method/SLICE_LANE.md` point 3, "Test budget", steps 3 and 7; the gate calls in the slice, dev report and
   review templates. The numbers of the Test budget table and the review classes did not change.
-- **Hosts:** an update changes no host by itself. What a host must add: `docs/slice-lane/adoption.md`, "Test scope from
-  the diff". A host with hand copies re-copies `gate.sh` and `route.py` together.
+- **Hosts:** a gate called without `--base` does the same as before. The updated templates do pass `--base`; in a host that
+  is not set up, such a call stops when `route.py` is missing and fails a diff with only documents. What a host must add:
+  `docs/slice-lane/adoption.md`, "Test scope from the diff". A host with hand copies re-copies `gate.sh` and `route.py`
+  together. Both example configs show the setup, with `require_scope` on.
 - **Tests:** `scripts/slice/tests/test-gate-scope.sh` (new, red first), cases in `scripts/test-acef-slice-route`,
   `scripts/test-acef-detect`, `scripts/test-acef-retro`, `test-schema-types.sh`.
 

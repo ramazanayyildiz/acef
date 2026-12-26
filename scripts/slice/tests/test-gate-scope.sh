@@ -102,7 +102,7 @@ check "$(printf '%s\n' "$out" | grep -c '^GATE ')" 1 "a reason with a line break
 g unmapped --base main $I; check "$rc:$ran" "0:links lint smoke suite " "unmapped file, no fallback, integration: full"
 has "$scope" "routing.test_map" "unmapped: the scope line names the key"
 g unmapped --base main $D; refused "unmapped file, no fallback, dev: the affected tests are unknown"
-has "$err" "routing.test_map_fallback" "the refusal names the fallback key"; has "$err" "lib/x.js" "the refusal names the file"
+has "$err" "routing.test_map_fallback" "the refusal names the fallback key"; has "$err" "lib/x.js" "the refusal names the file"; has "$err" "--scope full" "the refusal names the way out"
 cfg fallback 'c["routing"]["test_map_fallback"]=["spec"]'; CFG=fallback
 g unmapped --base main $D; check "$rc:$(tr '\n' ' ' < .tmp/gate/tests-affected.log)" "0:ran[spec/a] ran[spec] " "unmapped file with a fallback: the wider set runs"
 # a host whose commands do not select tests runs them whole at dev: nothing is unknown there
@@ -183,4 +183,26 @@ mv .git/acef "$T/kept" && echo x > .git/acef
 g code --base main $D; check "$rc" 0 "a failed log write does not change the verdict"
 has "$err" "gate-runs.jsonl" "a failed log write warns on stderr"; has "$last" "GATE PASS " "a failed log write: the verdict stays the last line"
 cfg red 'A[1]["run"]="false"'; CFG=red; g code --base main $D; check "$rc" 1 "a failed log write: FAIL stays FAIL"
+
+# ---- every shipped example config, as it is (only the commands behind the {{placeholders}} are echoes): a host that copies it
+# must not be stopped by its own config
+rm -rf .git/acef; CFG=example; GATE=$HERE/gate.sh; n=0
+for ex in "$ROOT"/docs/slice-lane/examples/slice-method.example.json "$ROOT"/stacks/*/examples/slice-method.example.json; do
+    [ -f "$ex" ] || continue
+    n=$((n+1)); name=${ex#"$ROOT"/}
+    python3 - "$ex" "$(dirname "$ex")/../profile.json" "$T/cfg" <<'PY'
+import json, os, re, sys
+ex, prof, out = sys.argv[1:]
+text = open(ex, encoding="utf-8").read()
+p = json.load(open(prof, encoding="utf-8")) if os.path.exists(prof) else {"stack": "t", "profile_version": "1.0.0"}
+p["placeholders"] = {k: "echo " + k for k in re.findall(r"\{\{([a-z_]+)\}\}", text)}
+json.dump(p, open(out + "/example-profile.json", "w"))
+c = json.loads(text); c["stack_profile"] = "example-profile.json"
+json.dump(c, open(out + "/example.json", "w"))
+PY
+    g unmapped --base main $D; check "$rc" 0 "$name: a code diff passes at dev"; has "$ran" "affected" "$name: the affected tests ran"
+    g docs --base main $D; check "$rc" 0 "$name: a docs diff passes at dev"; hasnt "$ran" "affected" "$name: a docs diff runs no test"
+    g code; refused "$name: a call without --base"
+done
+[ "$n" -ge 1 ]; check "$?" 0 "at least one example was run"
 echo "test-gate-scope: ok=$ok fail=$bad"; [ "$bad" -eq 0 ]

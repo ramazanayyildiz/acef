@@ -81,8 +81,10 @@ browser was really used, whether the backlog id exists, and whether each tester 
 
 ## Test scope from the diff (2026-12-26)
 
-The gate can ask `route.py` which tests the diff needs (`method/SLICE_LANE.md`, "Test budget"). Nothing changes in a host
-until it does the steps below; before that the gate runs as before and prints `SCOPE none derived`.
+The gate can ask `route.py` which tests the diff needs (`method/SLICE_LANE.md`, "Test budget"). A gate called without
+`--base` runs as before and prints `SCOPE none derived`. The updated templates do pass `--base`: in a host that has not
+done the steps below, such a call stops (exit 2) when `route.py` is missing and fails a diff with only documents (step 4).
+Leave `--base` and `--stage` out until the steps are done.
 
 1. **Scripts.** `gate.sh` and `route.py` of the same ACEF version, next to each other. A host with a hand copy re-copies
    both. A wrapper that starts the gate, also on another machine, must pass `--base`, `--stage`, `--scope` and `--reason`
@@ -115,7 +117,8 @@ until it does the steps below; before that the gate runs as before and prints `S
 What a document is comes from `routing.docs_paths` (default `docs/`, `.md`, `.txt`, `.rst`); dependency and build lists
 named `.txt` count as code. Files left out of the size count (`exclude_paths`, for example lock files) count here.
 
-Not checked: whether the base is the right one (it is printed and logged), and whether a reason is a good one.
+Not checked: whether the base is the right one (it is printed and logged), and whether a reason is a good one. A scope
+that is `full` only because the config cannot tell (no risk paths, no fallback) is due, so it is not counted as needless.
 
 ## Laravel profile
 

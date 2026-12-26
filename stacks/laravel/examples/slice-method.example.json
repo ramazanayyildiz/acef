@@ -12,6 +12,10 @@
   "stage_tour_cases": "docs/slices/stage-tour-cases.md",
   "interventions_file": "docs/slices/interventions.json",
   "selfcheck": "scripts/standards-check.sh .",
+  "routing": {
+    "test_map": [{ "paths": "^app/Modules/([^/]+)/", "tests": ["tests/Feature/\\1"] }],
+    "test_map_fallback": ["tests/Unit"]
+  },
   "gate": {
     "require_clean_tree": true,
     "require_scope": true,
